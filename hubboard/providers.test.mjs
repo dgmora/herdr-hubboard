@@ -1,0 +1,360 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  activity,
+  discoverGitHub,
+  jiraQuery,
+  lookupWorktrees,
+} from "./providers.js";
+import { classifyAuthor } from "./model.js";
+
+const config = { org: "work-org", cwd: "/work", excludedLogin: "personal" };
+const viewer = {
+  viewer: { login: "work-user" },
+  organization: { viewerIsAMember: true },
+  rateLimit: { cost: 1, remaining: 4900 },
+};
+const response = (data) => ({ code: 0, stdout: JSON.stringify({ data }) });
+const empty = { nodes: [], pageInfo: { hasNextPage: false }, issueCount: 0 };
+const pr = {
+  id: "P1",
+  number: 1,
+  title: "ENG-1 Test",
+  url: "https://github.com/work-org/api/pull/1",
+  state: "OPEN",
+  author: { login: "work-user" },
+  repository: { nameWithOwner: "work-org/api" },
+  headRepository: { nameWithOwner: "work-org/api" },
+  headRefName: "topic",
+  mergeable: "MERGEABLE",
+  mergeStateStatus: "BLOCKED",
+  reviewDecision: "CHANGES_REQUESTED",
+  reviewRequests: {
+    nodes: [{ requestedReviewer: { login: "alice" } }],
+    pageInfo: { hasNextPage: false },
+  },
+  latestOpinionatedReviews: {
+    nodes: [{ author: { login: "alice" }, state: "CHANGES_REQUESTED" }],
+    pageInfo: { hasNextPage: false },
+  },
+  statusCheckRollup: { state: "FAILURE" },
+};
+const query = (args) => args.find((a) => a.startsWith("query=")).slice(6);
+
+test("work login, aliased discovery and required-check hydration", async () => {
+  const calls = [];
+  const exec = async (cmd, args, options) => {
+    calls.push(query(args));
+    assert.equal(cmd, "gh");
+    assert.equal(options.cwd, config.cwd);
+    const q = query(args);
+    if (q.includes("p0:node"))
+      return response({
+        ...viewer,
+        p0: {
+          statusCheckRollup: {
+            contexts: {
+              nodes: [
+                {
+                  name: "test",
+                  isRequired: true,
+                  status: "COMPLETED",
+                  conclusion: "FAILURE",
+                },
+              ],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      });
+    if (q.includes("authored:search"))
+      return response({
+        ...viewer,
+        authored: { ...empty, nodes: [pr], issueCount: 1 },
+        reviewing: empty,
+        requested: empty,
+        merged: empty,
+      });
+    return response(viewer);
+  };
+  const result = await discoverGitHub(exec, config);
+  assert.equal(calls.length, 4);
+  assert.ok(calls[3].includes("d0:node") && calls[3].includes("reviewThreads"));
+  assert.ok(
+    calls[1].includes("author:work-user") &&
+      calls[1].includes("review-involves:work-user") &&
+      calls[1].includes("is:merged"),
+  );
+  assert.equal(classifyAuthor(result.prs[0]).column, "Needs me");
+});
+
+test("reject personal token before discovering any work data", async () => {
+  let calls = 0;
+  await assert.rejects(
+    discoverGitHub(async () => {
+      calls++;
+      return response({ ...viewer, viewer: { login: "personal" } });
+    }, config),
+    /Unexpected GitHub work identity/,
+  );
+  assert.equal(calls, 1);
+});
+
+test("search pagination and direct reconciliation", async () => {
+  const queries = [];
+  const clean = { ...pr, statusCheckRollup: { state: "SUCCESS" } };
+  const exec = async (_cmd, args) => {
+    const q = query(args);
+    queries.push(q);
+    if (q.includes("missing:nodes"))
+      return response({ ...viewer, missing: [clean] });
+    if (q.includes("after:")) return response({ ...viewer, authored: empty });
+    return response({
+      ...viewer,
+      authored: {
+        nodes: [],
+        pageInfo: { hasNextPage: true, endCursor: "cursor" },
+        issueCount: 1,
+      },
+      reviewing: empty,
+      requested: empty,
+      merged: empty,
+    });
+  };
+  const result = await discoverGitHub(exec, config, "work-user", [clean]);
+  assert.equal(result.prs[0].id, "P1");
+  assert.equal(queries.length, 4);
+  assert.ok(queries[1].includes('after:"cursor"'));
+});
+
+test("activity keeps human and bot discussion, mentions and my latest request", () => {
+  const human = (login) => ({ __typename: "User", login });
+  const a = activity(
+    {
+      timelineItems: {
+        nodes: [
+          {
+            __typename: "ReviewRequestedEvent",
+            createdAt: "t1",
+            requestedReviewer: { slug: "testers" },
+          },
+          {
+            __typename: "ReviewRequestedEvent",
+            createdAt: "t2",
+            requestedReviewer: { slug: "others" },
+          },
+          {
+            __typename: "IssueComment",
+            author: { __typename: "Bot", login: "ci" },
+            createdAt: "t3",
+            body: "coverage",
+            url: "u",
+          },
+          {
+            __typename: "PullRequestReview",
+            author: human("Alice"),
+            submittedAt: "t4",
+            state: "PENDING",
+            body: "",
+            url: "u",
+          },
+          {
+            __typename: "IssueComment",
+            author: human("Alice"),
+            createdAt: "t5",
+            body: "cc @work-org/testers",
+            url: "u",
+          },
+          {
+            __typename: "IssueComment",
+            author: human("Bob"),
+            createdAt: "t6",
+            body: "@Work-User-2 and @work-user!",
+            url: "u",
+          },
+          {
+            __typename: "PullRequestReview",
+            author: { __typename: "Bot", login: "github-actions" },
+            submittedAt: "t7",
+            state: "COMMENTED",
+            body: "changes required",
+            url: "u",
+          },
+        ],
+      },
+      reviewThreads: {
+        nodes: [
+          {
+            isResolved: true,
+            isOutdated: false,
+            path: "a",
+            comments: {
+              nodes: [
+                { author: human("bob"), createdAt: "t1", body: "x", url: "u" },
+              ],
+            },
+          },
+          {
+            isResolved: false,
+            isOutdated: true,
+            path: "b",
+            comments: {
+              nodes: [
+                { author: human("bob"), createdAt: "t1", body: "x", url: "u" },
+              ],
+            },
+          },
+          {
+            isResolved: false,
+            isOutdated: false,
+            path: "c",
+            comments: {
+              nodes: [
+                {
+                  author: { __typename: "Bot", login: "github-actions" },
+                  createdAt: "t1",
+                  body: "x",
+                  url: "u",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    "work-user",
+    "work-org",
+    ["testers"],
+  );
+  assert.equal(a.requestedAt, "t1");
+  assert.deepEqual(
+    a.global.map((e) => e.who + ":" + e.mentions),
+    ["ci:false", "alice:true", "bob:true", "github-actions:false"],
+  );
+  assert.deepEqual(
+    a.threads.map((t) => t.path),
+    ["c"],
+  );
+});
+
+test("a review whose threads are outdated or answered by me is handled", () => {
+  const bot = { __typename: "Bot", login: "github-actions" };
+  const me = { __typename: "User", login: "work-user" };
+  const comment = (author, review) => ({
+    author,
+    createdAt: "t1",
+    body: "x",
+    url: "u",
+    pullRequestReview: { id: review },
+  });
+  const thread = (isOutdated, ...nodes) => ({
+    isResolved: false,
+    isOutdated,
+    path: "p",
+    comments: { nodes },
+  });
+  const review = {
+    __typename: "PullRequestReview",
+    id: "r1",
+    author: bot,
+    submittedAt: "t1",
+    state: "COMMENTED",
+    body: "summary",
+    url: "u",
+    comments: { totalCount: 2 },
+  };
+  const threads = [
+    thread(true, comment(bot, "r1")),
+    thread(false, comment(bot, "r1"), comment(me, "r2")),
+  ];
+  const global = (nodes) =>
+    activity(
+      { timelineItems: { nodes: [review] }, reviewThreads: { nodes } },
+      "work-user",
+      "work-org",
+      [],
+    ).global;
+  assert.deepEqual(global(threads), []);
+  assert.equal(
+    global([...threads, thread(false, comment(bot, "r1"))]).length,
+    1,
+  );
+});
+
+test("supplemental worktree lookup deduplicates separate local clones", async () => {
+  let calls = 0;
+  const exec = async (_cmd, args) => {
+    calls++;
+    const q = query(args);
+    assert.ok(q.includes("r0:repository"));
+    assert.ok(!q.includes("r1:repository"));
+    return response({
+      ...viewer,
+      r0: {
+        pullRequests: {
+          nodes: [{ ...pr, state: "MERGED" }],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    });
+  };
+  const result = await lookupWorktrees(exec, config, "work-user", [
+    { key: "clone1", repository: "work-org/api", branch: "topic" },
+    { key: "clone2", repository: "work-org/api", branch: "topic" },
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(result.clone1.url, pr.url);
+  assert.equal(result.clone2.status, "Merged");
+});
+
+test("Jira cursor pagination", async () => {
+  const calls = [];
+  const exec = async (_cmd, args) => {
+    calls.push(args);
+    const second = args.includes("--after");
+    return {
+      code: 0,
+      stdout: JSON.stringify({
+        data: {
+          issues: [
+            {
+              key: second ? "ENG-2" : "ENG-1",
+              summary: "ticket",
+              status: { name: "To Do" },
+            },
+          ],
+        },
+        pageInfo: { hasNextPage: !second, nextCursor: second ? null : "next" },
+      }),
+    };
+  };
+  const issues = await jiraQuery(exec, "site.example");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    issues.map((i) => i.key),
+    ["ENG-1", "ENG-2"],
+  );
+});
+
+test("viaShell wraps local commands in a login shell", async () => {
+  const { viaShell } = await import("./providers.js");
+  assert.deepEqual(viaShell(undefined, "gh", ["pr"], {}), ["gh", ["pr"], {}]);
+  assert.deepEqual(viaShell("/bin/zsh", "gh", ["pr"], { on: "m" }), [
+    "gh",
+    ["pr"],
+    { on: "m" },
+  ]);
+  assert.deepEqual(viaShell("fish", "twg", ["a"], {})[1], [
+    "-lc",
+    "exec $argv",
+    "twg",
+    "a",
+  ]);
+  assert.deepEqual(viaShell("/bin/zsh", "gh", ["a b"], {})[1], [
+    "-lc",
+    'exec "$@"',
+    "sh",
+    "gh",
+    "a b",
+  ]);
+});

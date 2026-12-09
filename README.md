@@ -1,0 +1,165 @@
+# hubboard
+
+A keyboard-driven work board for [Herdr.app](https://herdr.dev). It shows your
+GitHub pull requests grouped by whose turn it is, and optionally your Jira
+tickets grouped by workflow status, next to your Herdr workspaces.
+
+- **My work**: your PRs and tickets. PRs sit in *Needs me*, *Ready to merge*,
+  *In progress* or *Waiting*, and the five newest merged PRs in *Done*.
+- **Reviews**: PRs that request your review (or your team's), split into
+  *To review*, *To re-review* and *Waiting on author*. It uses explicit review
+  requests, not guesses from commits. A review counts as handled once its
+  threads are outdated, resolved or answered.
+- **Tickets** (with Jira): assigned tickets by status, plus unassigned tickets
+  you reported in a collapsed *Reported* column.
+- A detail panel shows the PR or ticket with its comments rendered as Markdown.
+- Cards link to the Herdr workspace whose branch matches the PR or ticket.
+- The sidebar switch shows how many items need you and when the board last synced.
+
+## Requirements
+
+- Herdr.app.
+- [`gh`](https://cli.github.com), logged in as an account that belongs to the
+  configured organization.
+- Optional: the `twg` CLI with Jira access, for tickets.
+
+## Install
+
+Copy (or symlink) the `hubboard/` folder to `~/.config/herdr-app/mods/hubboard`,
+then check it:
+
+```sh
+herdr-app check ~/.config/herdr-app/mods/hubboard
+```
+
+## Add it to a layout
+
+Herdr mods are placed by layouts. The board needs three blocks of this mod,
+each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<name>.json`):
+
+1. **`sync`** fetches data. Place it once, anywhere, as a zero-size block. It
+   holds the configuration.
+2. **`nav`** is the *Workspaces / Board* switch with the attention count,
+   usually at the bottom of the sidebar.
+3. **`board`** is the board itself. It must be the child with id `work-board`
+   of a stack with id `work-body`. The stack's other child, with id
+   `workspace-content`, is what you normally see (your terminals).
+
+```json
+{
+  "id": "work-body",
+  "type": "stack",
+  "active": "workspace-content",
+  "children": [
+    { "id": "workspace-content", "type": "row", "children": ["…your panes…"] },
+    {
+      "id": "work-board",
+      "type": "block",
+      "content": { "mod": "hubboard", "props": { "role": "board" } }
+    }
+  ]
+}
+```
+
+```json
+{
+  "id": "work-navigation",
+  "type": "block",
+  "size": { "px": 36 },
+  "content": { "mod": "hubboard", "props": { "role": "nav" } }
+}
+```
+
+```json
+{
+  "id": "work-sync",
+  "type": "block",
+  "size": { "px": 0 },
+  "content": {
+    "mod": "hubboard",
+    "props": {
+      "role": "sync",
+      "github": {
+        "org": "acme",
+        "cwd": "/Users/me/src/github.com/acme/",
+        "excludedLogin": "my-personal-login",
+        "repoAliases": { "acme/very-long-repository-name": "VLRN" }
+      },
+      "jiraSite": "acme.atlassian.net",
+      "shell": "/bin/zsh"
+    }
+  }
+}
+```
+
+The board only switches what the `work-body` stack shows, so it works with any
+theme and with any layout that includes these blocks.
+
+### Configuration (`sync` props)
+
+| Prop | Required | Meaning |
+| --- | --- | --- |
+| `github.org` | yes | Organization whose PRs the board shows. You must be a member. |
+| `github.cwd` | yes | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token. |
+| `github.excludedLogin` | no | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it. |
+| `github.login` | no | The only login the board may use. |
+| `github.repoAliases` | no | Short names shown on cards instead of `owner/repo`. |
+| `jiraSite` | no | Jira site, such as `acme.atlassian.net`. Leave it out for a GitHub-only board. |
+| `shell` | no | Login shell to run `gh` and `twg` through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
+
+Ticket keys are read from branch names, for example `feature/ENG-123/title`.
+
+## Keys
+
+Toggle the board from the command palette (*Toggle work board*) or bind
+`hubboard.toggle-board` in `~/.config/herdr-app/keys.json`:
+
+```json
+{ "global": { "cmd-shift-b": "hubboard.toggle-board" } }
+```
+
+On the board, press `?` for the full list:
+
+| Keys | Action |
+| --- | --- |
+| `h` `j` `k` `l` | Move between cards; in the panel, between comments |
+| `0` `$` | First / last card in the row |
+| `gg` `G` | Top / bottom of the column |
+| `[` `]` | Previous / next section |
+| `Ctrl-d` `Ctrl-u` | Scroll the open item |
+| `o`, `Enter` | Open the card in the panel |
+| `Tab` | Switch the panel between the PR and its ticket |
+| `x` | Mark a review seen until something new happens |
+| `X` | Ignore a review for good, or stop ignoring it |
+| `O`, `gp`, `gt` | Open in the browser: the card, the PR, the ticket |
+| `gs` | Go to the card's workspace |
+| `y`, `Y` | Copy the card's URL, the ticket's URL |
+| `f` | Label everything clickable; type a label to click it |
+| `a` | Toggle the *Needs attention* filter |
+| `/`, `n`, `N` | Search, next / previous match |
+| `r` | Sync now |
+| `:` | Command line: `q`, `noh`, `sync`, `syncPause`, `syncResume`, `help` |
+| `Esc` | Close hints, search or the panel |
+
+## Syncing and logs
+
+The board syncs every few minutes and when you leave the Herdr window. Several
+windows share one sync. Request timings, sanitized failures and sync summaries
+go to `~/.config/herdr-app/logs/mods.log` (one rotated backup). Counts are CLI
+invocations, not HTTP requests. Tokens, queries and payloads are never logged.
+
+Other mods can read the synced data from Herdr shared state under
+`work.snapshot.v1` and `work.config.v1`.
+
+## Development
+
+```sh
+node --test hubboard/*.test.mjs
+```
+
+`model.js` holds pure logic and is unit tested. `board.js`, `sync.js` and
+`main.js` hold rendering and IO.
+
+## License
+
+MIT

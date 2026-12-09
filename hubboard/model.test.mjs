@@ -1,0 +1,532 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  fuzzyFilter,
+  classifyAuthor,
+  classifyReviewer,
+  requestedFromMe,
+  prEvents,
+  unseenEvents,
+  githubRepository,
+  matchingPR,
+  jiraPage,
+  jiraMarkdown,
+  refreshDue,
+  workspaceRefreshDue,
+  badgeFor,
+  workCards,
+  ticketOnlyColumn,
+} from "./model.js";
+
+test("workCards pairs my open PRs with assigned tickets and keeps the rest alone", () => {
+  const a = { key: "AB-1" },
+    b = { key: "AB-2" },
+    c = { key: "AB-3" };
+  const open = (headRefName, title) => ({ state: "OPEN", headRefName, title });
+  const p1 = open("feature/AB-9/x", "AB-1 one"),
+    p2 = open("fix/ab-1/y", "two"),
+    p3 = open("chore/none", "three"),
+    p4 = open("feature/AB-2/z", ""),
+    merged = { state: "MERGED", headRefName: "feature/AB-3/w", title: "" };
+  assert.deepEqual(workCards([p1, p2, p3, p4, merged], [a, b, c]), [
+    { pr: p1, ticket: a },
+    { pr: p2, ticket: a },
+    { pr: p3, ticket: undefined },
+    { pr: p4, ticket: b },
+    { pr: merged, ticket: undefined },
+    { ticket: c },
+  ]);
+});
+
+test("ticketOnlyColumn splits untouched from started tickets", () => {
+  const at = (key) => ({
+    assignee: { displayName: "Me" },
+    status: { statusCategory: { key } },
+  });
+  assert.equal(ticketOnlyColumn(at("new")), "To do");
+  assert.equal(ticketOnlyColumn(at("indeterminate")), "In progress");
+});
+
+test("ticketOnlyColumn puts unassigned tickets I reported in Reported", () => {
+  assert.equal(
+    ticketOnlyColumn({ status: { statusCategory: { key: "new" } } }),
+    "Reported",
+  );
+});
+const pr = {
+  state: "OPEN",
+  author: { login: "me" },
+  mergeable: "MERGEABLE",
+  mergeStateStatus: "BLOCKED",
+  reviewDecision: "CHANGES_REQUESTED",
+  reviewRequests: { nodes: [] },
+  latestOpinionatedReviews: {
+    nodes: [{ author: { login: "alice" }, state: "CHANGES_REQUESTED" }],
+  },
+};
+const request = (login) => ({ requestedReviewer: { login } });
+test("author handoff", () => {
+  assert.equal(classifyAuthor(pr).column, "Needs me");
+  assert.equal(
+    classifyAuthor({ ...pr, reviewRequests: { nodes: [request("alice")] } })
+      .column,
+    "Waiting",
+  );
+  assert.equal(
+    classifyAuthor({ ...pr, reviewRequests: { nodes: [request("bob")] } })
+      .column,
+    "Needs me",
+  );
+  assert.equal(
+    classifyAuthor({
+      ...pr,
+      reviewRequests: { nodes: [request("alice")] },
+      checks: [{ name: "test", isRequired: true, conclusion: "FAILURE" }],
+    }).column,
+    "Needs me",
+  );
+});
+test("review handoff ignores revision changes", () => {
+  const other = {
+    ...pr,
+    author: { login: "alice" },
+    viewerLatestReview: {
+      state: "CHANGES_REQUESTED",
+      submittedAt: "2026-01-01",
+    },
+    headRefOid: "new",
+  };
+  assert.equal(classifyReviewer(other, "me").column, "Waiting on author");
+  assert.equal(
+    classifyReviewer(
+      { ...other, reviewRequests: { nodes: [request("me")] } },
+      "me",
+    ).column,
+    "To re-review",
+  );
+  assert.equal(
+    classifyReviewer(
+      {
+        ...other,
+        viewerLatestReview: null,
+        reviewRequests: { nodes: [request("me")] },
+      },
+      "me",
+    ).column,
+    "To review",
+  );
+  assert.equal(
+    classifyReviewer(
+      { ...other, isDraft: true, reviewRequests: { nodes: [request("me")] } },
+      "me",
+    ).column,
+    "Waiting on author",
+  );
+});
+test("recent team requests count as mine", () => {
+  const now = Date.parse("2026-12-07T12:00:00Z");
+  const p = {
+    reviewRequests: { nodes: [{ requestedReviewer: { slug: "tester-team" } }] },
+  };
+  assert.equal(
+    requestedFromMe(
+      { ...p, activity: { requestedAt: "2026-12-07T11:00:00Z" } },
+      "me",
+      ["Tester-Team"],
+      now,
+    ),
+    true,
+  );
+  assert.equal(
+    requestedFromMe(
+      { ...p, activity: { requestedAt: "2026-11-01T11:00:00Z" } },
+      "me",
+      ["tester-team"],
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    requestedFromMe(
+      { ...p, updatedAt: "2026-12-06T11:00:00Z" },
+      "me",
+      ["other-team"],
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    requestedFromMe(
+      {
+        ...p,
+        reviewDecision: "APPROVED",
+        activity: { requestedAt: "2026-12-07T11:00:00Z" },
+      },
+      "me",
+      ["tester-team"],
+      now,
+    ),
+    false,
+  );
+});
+test("events waiting for a reviewer", () => {
+  const say = (who, at, extra = {}) => ({
+    who,
+    at,
+    text: "text",
+    url: "u",
+    mentions: false,
+    ...extra,
+  });
+  const base = {
+    id: "P",
+    state: "OPEN",
+    author: { login: "alice" },
+    reviewRequests: { nodes: [request("me")] },
+    activity: { requestedAt: "2026-12-02", global: [], threads: [] },
+  };
+  const kinds = (p) => prEvents(p, "me").map((e) => e.kind);
+  assert.deepEqual(kinds(base), ["review"]);
+  assert.deepEqual(
+    kinds({
+      ...base,
+      activity: { ...base.activity, global: [say("me", "2026-12-03")] },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    kinds({
+      ...base,
+      activity: { ...base.activity, global: [say("me", "2026-12-01")] },
+    }),
+    ["review"],
+  );
+  const threads = [
+    {
+      path: "a",
+      comments: [say("me", "2026-12-03"), say("alice", "2026-12-04")],
+    },
+    {
+      path: "b",
+      comments: [say("bob", "2026-12-03"), say("alice", "2026-12-04")],
+    },
+    {
+      path: "c",
+      comments: [say("alice", "2026-12-03"), say("me", "2026-12-04")],
+    },
+    { path: "d", comments: [say("bob", "2026-12-03", { mentions: true })] },
+  ];
+  const replied = {
+    ...base,
+    reviewRequests: { nodes: [] },
+    activity: {
+      requestedAt: null,
+      global: [
+        say("me", "2026-12-05"),
+        say("alice", "2026-12-06", { mentions: true }),
+        say("bob", "2026-12-06"),
+      ],
+      threads,
+    },
+  };
+  assert.deepEqual(
+    prEvents(replied, "me").map((e) => e.path ?? e.kind),
+    ["mention", "a", "d"],
+  );
+  assert.deepEqual(
+    unseenEvents(replied, "me", [], "2026-12-05").map((e) => e.kind),
+    ["mention"],
+  );
+  const approved = {
+    ...replied,
+    viewerLatestReview: { state: "APPROVED", submittedAt: "2026-12-05" },
+  };
+  assert.deepEqual(
+    prEvents(approved, "me").map((e) => e.path ?? e.kind),
+    ["mention"],
+  );
+});
+test("events waiting for an author", () => {
+  const say = (who, at) => ({
+    who,
+    at,
+    text: "text",
+    url: "u",
+    mentions: false,
+  });
+  const own = {
+    id: "P",
+    state: "OPEN",
+    author: { login: "me" },
+    reviewRequests: { nodes: [] },
+    activity: {
+      requestedAt: null,
+      global: [
+        say("alice", "2026-12-01"),
+        say("me", "2026-12-02"),
+        say("bob", "2026-12-03"),
+      ],
+      threads: [
+        { path: "a", comments: [say("alice", "2026-12-01")] },
+        {
+          path: "b",
+          comments: [say("alice", "2026-12-01"), say("me", "2026-12-02")],
+        },
+      ],
+    },
+  };
+  assert.deepEqual(
+    prEvents(own, "me").map((e) => e.who + ":" + e.kind),
+    ["bob:comment", "alice:thread"],
+  );
+});
+test("optional checks and merge readiness", () => {
+  const clean = {
+    ...pr,
+    reviewDecision: "APPROVED",
+    latestOpinionatedReviews: { nodes: [] },
+    mergeStateStatus: "CLEAN",
+  };
+  assert.equal(
+    classifyAuthor({
+      ...clean,
+      checks: [{ isRequired: false, conclusion: "FAILURE" }],
+    }).column,
+    "Ready to merge",
+  );
+  assert.equal(
+    classifyAuthor({ ...clean, mergeable: "UNKNOWN" }).column,
+    "Blocked / unknown",
+  );
+  assert.equal(
+    classifyAuthor({ ...clean, checksIncomplete: true }).column,
+    "Blocked / unknown",
+  );
+});
+test("repo identity and forks", () => {
+  assert.equal(
+    githubRepository("github-work:acme/api.git"),
+    "acme/api",
+  );
+  const p = {
+    headRepository: { nameWithOwner: "other/api" },
+    headRefName: "topic",
+  };
+  assert.equal(matchingPR([p], "acme/api", "topic"), null);
+  assert.equal(matchingPR([p], "other/api", "topic"), p);
+});
+test("Jira pagination and rich text", () => {
+  assert.equal(
+    jiraPage({
+      data: {
+        issues: [{ key: "ENG-1", summary: "x", status: { name: "To Do" } }],
+        pageInfo: { hasNextPage: true, endCursor: "next" },
+      },
+    }).next,
+    "next",
+  );
+  assert.throws(() =>
+    jiraPage({ data: { issues: [], pageInfo: { hasNextPage: true } } }),
+  );
+  assert.equal(
+    jiraMarkdown({
+      type: "paragraph",
+      content: [{ type: "text", text: "hello" }],
+    }),
+    "hello",
+  );
+});
+
+test("incomplete Jira rows do not clear a good snapshot", () => {
+  assert.throws(() => jiraPage({ data: { issues: [{ key: "ENG-1" }] } }));
+});
+test("multiple reviewers retain independent responsibility", () => {
+  const multiple = {
+    ...pr,
+    latestOpinionatedReviews: {
+      nodes: [
+        ...pr.latestOpinionatedReviews.nodes,
+        { author: { login: "bob" }, state: "CHANGES_REQUESTED" },
+      ],
+    },
+    reviewRequests: { nodes: [request("alice")] },
+  };
+  assert.equal(classifyAuthor(multiple).column, "Needs me");
+  assert.equal(
+    classifyAuthor({
+      ...multiple,
+      reviewRequests: { nodes: [request("alice"), request("bob")] },
+    }).column,
+    "Waiting",
+  );
+});
+
+test("optional failure on a mergeable unstable PR", () => {
+  const p = {
+    ...pr,
+    reviewDecision: "APPROVED",
+    latestOpinionatedReviews: { nodes: [] },
+    mergeStateStatus: "UNSTABLE",
+    checks: [{ name: "optional", isRequired: false, conclusion: "FAILURE" }],
+  };
+  assert.equal(classifyAuthor(p).column, "Ready to merge");
+  assert.equal(
+    classifyAuthor({ ...p, checksIncomplete: true }).column,
+    "Blocked / unknown",
+  );
+});
+test("matched ticket is not a missing sidebar lookup", () => {
+  const now = 1000000,
+    snapshot = {
+      workspacePrs: { x: { checked: now } },
+      workspaceJira: {},
+      jira: { issues: { "ENG-1": { key: "ENG-1" } } },
+    };
+  assert.equal(
+    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "ENG-1" }], now, 300000),
+    false,
+  );
+  assert.equal(
+    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "ENG-2" }], now, 300000),
+    true,
+  );
+  assert.equal(
+    refreshDue(
+      { lastAttempt: now, error: "GitHub rate limited" },
+      now + 60000,
+      300000,
+    ),
+    false,
+  );
+});
+test("Jira documents become escaped Markdown", () => {
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Plan" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "see " },
+          {
+            type: "text",
+            text: "docs",
+            marks: [{ type: "link", attrs: { href: "https://example.com/a" } }],
+          },
+          { type: "text", text: " and " },
+          { type: "text", text: "bold", marks: [{ type: "strong" }] },
+        ],
+      },
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "one" }] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  assert.equal(
+    jiraMarkdown(doc),
+    "## Plan\n\nsee [docs](https://example.com/a) and **bold**\n\n- one",
+  );
+  const out = jiraMarkdown({
+    type: "paragraph",
+    content: [
+      {
+        type: "text",
+        text: "[x](javascript:alert(1)) <img src=x> ![p](https://t/p.png)",
+      },
+      {
+        type: "text",
+        text: "file",
+        marks: [{ type: "link", attrs: { href: "file:///etc/passwd" } }],
+      },
+    ],
+  });
+  assert.ok(!/(^|[^\\])\[x\]\(/.test(out), "text cannot form a link");
+  assert.ok(!/(^|[^\\])</.test(out), "text cannot open an HTML tag");
+  assert.ok(!out.includes("](file:"), "only https links are emitted");
+});
+
+test("fuzzyFilter matches subsequences ignoring case, tightest first", () => {
+  const names = ["q", "sync", "syncPause", "syncResume", "help"];
+  assert.deepEqual(
+    fuzzyFilter("SP", names).map((m) => m.name),
+    ["syncPause"],
+  );
+  assert.deepEqual(
+    fuzzyFilter("sy", names).map((m) => m.name),
+    ["sync", "syncPause", "syncResume"],
+  );
+  assert.deepEqual(fuzzyFilter("syncr", names)[0].hits, [0, 1, 2, 3, 4]);
+  assert.deepEqual(fuzzyFilter("zz", names), []);
+  assert.equal(fuzzyFilter("", names).length, names.length);
+});
+
+test("an unseen comment on my PR makes its badge need me", () => {
+  const waiting = {
+    ...pr,
+    reviewDecision: "REVIEW_REQUIRED",
+    latestOpinionatedReviews: { nodes: [] },
+    reviewRequests: { nodes: [{ requestedReviewer: { slug: "team" } }] },
+  };
+  assert.equal(badgeFor(waiting, "me").status, "Review requested");
+  assert.deepEqual(
+    badgeFor(waiting, "me", [], [{ kind: "thread", at: "t1" }]),
+    {
+      color: "orange",
+      status: "Thread reply · Review requested",
+    },
+  );
+});
+
+test("unseenEvents hides one dismissed event and keeps the rest", async () => {
+  const { unseenEvents, eventId } = await import("./model.js");
+  const at = (n) => "2026-12-0" + n + "T00:00:00Z";
+  const comment = (n) => ({ who: "bob", at: at(n), text: "hi", url: "u" + n });
+  const pr = {
+    state: "OPEN",
+    author: { login: "me" },
+    activity: { global: [comment(1), comment(2)], threads: [] },
+  };
+  const [first, second] = unseenEvents(pr, "me", [], null);
+  assert.deepEqual(
+    unseenEvents(pr, "me", [], null, [eventId(first)]).map((e) => e.url),
+    [second.url],
+  );
+});
+
+test("jiraMarkdown keeps spaces outside emphasis", async () => {
+  const { jiraMarkdown } = await import("./model.js");
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "The tool ", marks: [{ type: "strong" }] },
+          { type: "text", text: "runs" },
+        ],
+      },
+    ],
+  };
+  assert.equal(jiraMarkdown(doc), "**The tool** runs");
+});
+test("a branch behind its base needs updating only without a merge queue", () => {
+  const behind = { ...pr, mergeStateStatus: "BEHIND" };
+  assert.ok(classifyAuthor(behind).reasons.includes("Update branch required"));
+  assert.ok(
+    !classifyAuthor({ ...behind, isMergeQueueEnabled: true }).reasons.includes(
+      "Update branch required",
+    ),
+  );
+});

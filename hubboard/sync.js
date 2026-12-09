@@ -1,0 +1,507 @@
+import {
+  exec,
+  shared,
+  setShared,
+  window,
+  layout,
+  run,
+  checking,
+  appHome,
+} from "herdr";
+import { createLogger, failureKind } from "./logging.js";
+import {
+  classifyAuthor,
+  classifyReviewer,
+  unseenEvents,
+  eventSummary,
+  matchingPR,
+  prKeys,
+  badgeFor,
+  jiraBadge,
+  refreshDue,
+  workspaceRefreshDue,
+} from "./model.js";
+import {
+  discoverGitHub,
+  jiraQuery,
+  jiraBulk,
+  viaShell,
+  ISSUE_FIELDS,
+  lookupWorktrees,
+  legacyWorktreePR,
+} from "./providers.js";
+
+export const SNAPSHOT = "work.snapshot.v1";
+export const DEMANDS = "work.demands.v1";
+export const REFRESH = "work.refresh.v1";
+export const LEASE = "work.lease.v1";
+// Pauses automatic syncs; "Sync now" still runs one.
+export const PAUSED = "work.paused.v1";
+export const CONFIG = "work.config.v1";
+export const SEEN = "work.seen.v1";
+export const IGNORED = "work.ignored.v1";
+export const SEEN_EVENTS = "work.seenEvents.v1";
+const INTERVAL = 900000,
+  ON_BLUR = 180000,
+  RETRY = 60000;
+let failedAt = 0;
+// Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
+const LEASE_MS = 90000;
+let activeRun = null;
+
+export function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const match = findNode(child, id);
+    if (match) return match;
+  }
+  return null;
+}
+export function scopeFor(config) {
+  return JSON.stringify([
+    config?.github?.org,
+    config?.github?.cwd,
+    config?.github?.login ?? null,
+    config?.github?.excludedLogin ?? null,
+    config?.jiraSite,
+  ]);
+}
+export function visibleSnapshot() {
+  const s = shared(SNAPSHOT);
+  return s?.scope === scopeFor(shared(CONFIG)) ? s : null;
+}
+export function boardShown() {
+  return findNode(layout(), "work-body")?.active === "work-board";
+}
+export function showBoard(show) {
+  run("layout.select", {
+    stack: "work-body",
+    child: show ? "work-board" : "workspace-content",
+  });
+}
+export function boardCards(snapshot) {
+  const login = snapshot?.github?.login,
+    teams = snapshot?.github?.teams ?? [];
+  const prs = snapshot?.github?.prs ?? [];
+  const seen = shared(SEEN) ?? {},
+    dismissed = shared(SEEN_EVENTS) ?? {},
+    ignored = shared(IGNORED) ?? {};
+  const mine = [],
+    reviews = [];
+  if (login)
+    for (const p of prs) {
+      const author = p.author?.login?.toLowerCase() === login.toLowerCase();
+      if (p.state !== "OPEN") {
+        if (author && p.state === "MERGED")
+          mine.push({ ...p, ...classifyAuthor(p), events: [] });
+        continue;
+      }
+      const events = unseenEvents(
+        p,
+        login,
+        teams,
+        seen[p.id],
+        dismissed[p.id],
+      );
+      if (author) {
+        const c = classifyAuthor(p);
+        mine.push({
+          ...p,
+          ...c,
+          events,
+          ...(events.length && {
+            column: "Needs me",
+            reasons: [...eventSummary(events), ...c.reasons],
+          }),
+        });
+      } else {
+        let c = classifyReviewer(p, login, teams);
+        const involved =
+          p.viewerLatestReview?.submittedAt ||
+          p.activity?.global.some((e) => e.who === login.toLowerCase());
+        if (events.length && !p.isDraft)
+          c = {
+            column: involved ? "To re-review" : "To review",
+            reasons: eventSummary(events),
+          };
+        else if (
+          p.activity &&
+          ["To review", "To re-review"].includes(c?.column)
+        )
+          c = {
+            column: "Waiting on author",
+            reasons: ["Nothing new since you replied or marked it seen"],
+          };
+        if (ignored[p.id]) c = { column: "Ignored", reasons: [] };
+        if (c) reviews.push({ ...p, ...c, events });
+      }
+    }
+  const oldest = (at) => (a, b) =>
+    String(at(a) ?? "").localeCompare(String(at(b) ?? ""));
+  return {
+    mine: mine.sort(oldest((p) => p.createdAt)),
+    reviews: reviews.sort(oldest((p) => p.createdAt)),
+    jira: (snapshot?.jira?.assigned ?? [])
+      .map((k) => snapshot.jira.issues[k])
+      .filter(Boolean)
+      .sort(oldest((i) => i.created)),
+  };
+}
+export const ATTENTION = {
+  mine: ["Needs me", "Ready to merge"],
+  reviews: ["To review", "To re-review"],
+};
+export function attentionCount(snapshot) {
+  const c = boardCards(snapshot);
+  return (
+    c.mine.filter((p) => ATTENTION.mine.includes(p.column)).length +
+    c.reviews.filter((p) => ATTENTION.reviews.includes(p.column)).length
+  );
+}
+function empty(scope) {
+  return {
+    scope,
+    github: { prs: [], login: null },
+    jira: { assigned: [], issues: {} },
+    workspacePrs: {},
+    workspaceJira: {},
+    refreshHandled: 0,
+  };
+}
+function safeError(e) {
+  return String(e?.message ?? "Synchronization failed").slice(0, 200);
+}
+function workContext(d, config) {
+  return (
+    !d.on &&
+    d.repository?.toLowerCase().startsWith(config.org.toLowerCase() + "/")
+  );
+}
+
+export class WorkSync {
+  init(config, cx) {
+    this.config = config;
+    this.scope = scopeFor(config);
+    this.owner = String(Date.now()) + "-" + String(Math.random());
+    this.lastActive = window()?.active;
+    if (checking()) return;
+    this.log = createLogger(exec, appHome());
+    this.log.record("sync initialized");
+    cx.spawn(async () => {
+      await this.log.flush();
+    });
+    if (scopeFor(shared(CONFIG)) !== this.scope)
+      setShared(CONFIG, { github: config.github, jiraSite: config.jiraSite });
+    if (shared(SNAPSHOT)?.scope !== this.scope)
+      setShared(SNAPSHOT, empty(this.scope));
+    cx.timer.every(3000, (cx) => this.tick(cx));
+    this.tick(cx);
+  }
+  close() {
+    if (shared(LEASE)?.owner === this.owner) setShared(LEASE, null);
+    if (activeRun === this.owner) activeRun = null;
+  }
+  tick(cx) {
+    const w = window();
+    if (!w || !this.config.github?.org) return;
+    const now = Date.now();
+    const scope = this.scope;
+    const raw = shared(SNAPSHOT);
+    const current = raw?.scope === scope ? raw : empty(scope);
+    const demands = [
+      ...new Map((shared(DEMANDS) ?? []).map((d) => [d.key, d])).values(),
+    ];
+    const manual = (shared(REFRESH) ?? 0) > current.refreshHandled;
+    if (shared(PAUSED) && !manual) return;
+    // Leaving the window is a good moment to refresh: the data is fresh on return.
+    const onBlur = !w.active && this.lastActive;
+    this.lastActive = w.active;
+    const wait = onBlur ? ON_BLUR : INTERVAL;
+    const ghDue = refreshDue(current.github, now, wait, manual);
+    const jiraDue =
+      !!this.config.jiraSite && refreshDue(current.jira, now, wait, manual);
+    const linksDue = workspaceRefreshDue(current, demands, now, INTERVAL);
+    const lease = shared(LEASE);
+    if (activeRun === this.owner && lease?.owner === this.owner) {
+      setShared(LEASE, { owner: this.owner, expires: now + LEASE_MS });
+      return;
+    }
+    if (!ghDue && !jiraDue && !linksDue) return;
+    if (!manual && now - failedAt < RETRY) return;
+    if (activeRun || (lease?.expires > now && lease.owner !== this.owner))
+      return;
+    activeRun = this.owner;
+    setShared(LEASE, { owner: this.owner, expires: now + LEASE_MS });
+    const owner = this.owner;
+    const refreshAt = shared(REFRESH) ?? 0;
+    cx.spawn(async (cx) => {
+      let snapshot = {
+        ...current,
+        refreshHandled: Math.max(current.refreshHandled ?? 0, refreshAt),
+        github: { ...current.github },
+        jira: { ...current.jira, issues: { ...current.jira.issues } },
+        workspacePrs: { ...current.workspacePrs },
+        workspaceJira: { ...current.workspaceJira },
+        metrics: { githubCalls: 0, jiraCalls: 0, checked: now },
+      };
+      const githubExec = this.log.instrument((...args) => {
+        snapshot.metrics.githubCalls++;
+        return exec(...viaShell(this.config.shell, ...args));
+      });
+      const jiraExec = this.log.instrument((...args) => {
+        snapshot.metrics.jiraCalls++;
+        return exec(...viaShell(this.config.shell, ...args));
+      });
+      try {
+        // Start both providers together; publish only a completed source snapshot.
+        const ghTask = async () => {
+          if (!ghDue) return;
+          const previous =
+            snapshot.github.login ?? snapshot.github.expectedLogin;
+          snapshot.github.lastAttempt = now;
+          try {
+            const data = await discoverGitHub(
+              githubExec,
+              this.config.github,
+              previous,
+              snapshot.github.prs,
+            );
+            snapshot.github = {
+              ...data,
+              lastAttempt: now,
+              lastSuccess: Date.now(),
+              error: null,
+            };
+          } catch (e) {
+            const error = safeError(e);
+            this.log.record("github.sync error=" + failureKind(e));
+            snapshot.github = { ...snapshot.github, error };
+            if (error === "Unexpected GitHub work identity") {
+              snapshot.github = {
+                prs: [],
+                login: null,
+                expectedLogin: previous,
+                lastAttempt: now,
+                error,
+                identityMismatch: true,
+              };
+              for (const d of demands)
+                if (workContext(d, this.config.github))
+                  delete snapshot.workspacePrs[d.key];
+            }
+          }
+        };
+        const jiraTask = async () => {
+          if (!jiraDue) return;
+          snapshot.jira.lastAttempt = now;
+          try {
+            const issues = await jiraQuery(jiraExec, this.config.jiraSite);
+            const assigned = new Set(issues.map((i) => i.key));
+            // PRs name tickets assigned to others too; the detail panel shows those as well.
+            const named = [
+              ...new Set(snapshot.github.prs.flatMap((p) => prKeys(p))),
+            ].filter((k) => !assigned.has(k));
+            const linked = named.length
+              ? await jiraBulk(
+                  jiraExec,
+                  this.config.jiraSite,
+                  named,
+                  ISSUE_FIELDS,
+                ).catch((e) => {
+                  this.log.record("jira.linked error=" + failureKind(e));
+                  return [];
+                })
+              : [];
+            snapshot.jira = {
+              assigned: [...assigned],
+              issues: Object.fromEntries(
+                [...issues, ...linked].map((i) => [i.key, i]),
+              ),
+              lastAttempt: now,
+              lastSuccess: Date.now(),
+              error: null,
+            };
+          } catch (e) {
+            this.log.record("jira.sync error=" + failureKind(e));
+            snapshot.jira.error = safeError(e);
+          }
+        };
+        await Promise.all([ghTask(), jiraTask()]);
+        const keep = new Set(demands.map((d) => d.key));
+        for (const key of Object.keys(snapshot.workspacePrs))
+          if (!keep.has(key)) delete snapshot.workspacePrs[key];
+        const jiraKeys = new Set(
+          this.config.jiraSite
+            ? demands.map((d) => d.ticket).filter(Boolean)
+            : [],
+        );
+        for (const key of Object.keys(snapshot.workspaceJira))
+          if (!jiraKeys.has(key)) delete snapshot.workspaceJira[key];
+
+        const missingJira = [...jiraKeys].filter(
+          (k) =>
+            !snapshot.jira.issues[k] &&
+            (manual ||
+              jiraDue ||
+              refreshDue(snapshot.workspaceJira[k], now, INTERVAL)),
+        );
+        const links = async () => {
+          const dueWork = [],
+            fallback = [];
+          for (const d of demands) {
+            const isWork = workContext(d, this.config.github);
+            const match =
+              isWork && snapshot.github.login
+                ? matchingPR(
+                    snapshot.github.prs.filter((p) => p.state === "OPEN"),
+                    d.repository,
+                    d.branch,
+                  )
+                : null;
+            if (match) {
+              snapshot.workspacePrs[d.key] = {
+                url: match.url,
+                ...badgeFor(
+                  match,
+                  snapshot.github.login,
+                  snapshot.github.teams,
+                  unseenEvents(
+                    match,
+                    snapshot.github.login,
+                    snapshot.github.teams,
+                    shared(SEEN)?.[match.id],
+                    shared(SEEN_EVENTS)?.[match.id],
+                  ),
+                ),
+                checked: now,
+                stale: !!snapshot.github.error,
+              };
+              continue;
+            }
+            const old = snapshot.workspacePrs[d.key];
+            if (!refreshDue(old, now, INTERVAL, manual)) continue;
+            if (isWork) {
+              if (snapshot.github.login && !snapshot.github.error)
+                dueWork.push(d);
+              else
+                snapshot.workspacePrs[d.key] = {
+                  ...old,
+                  checked: now,
+                  error: "Work identity unavailable",
+                };
+            } else fallback.push(d);
+          }
+          if (dueWork.length) {
+            try {
+              const found = await lookupWorktrees(
+                githubExec,
+                this.config.github,
+                snapshot.github.login,
+                dueWork,
+                snapshot.github.teams,
+              );
+              for (const d of dueWork) {
+                const result = found[d.key];
+                snapshot.workspacePrs[d.key] = result
+                  ? { ...result, checked: now }
+                  : {
+                      ...snapshot.workspacePrs[d.key],
+                      checked: now,
+                      error: "Worktree PR lookup incomplete",
+                    };
+              }
+            } catch (e) {
+              this.log.record("github.worktrees error=" + failureKind(e));
+              for (const d of dueWork)
+                snapshot.workspacePrs[d.key] = {
+                  ...snapshot.workspacePrs[d.key],
+                  checked: now,
+                  error: safeError(e),
+                };
+            }
+          }
+          // Keep the existing per-worktree auth for personal or remote checkouts.
+          // Dedupe the demands by their stable local repo/branch key.
+          let i = 0;
+          const worker = async () => {
+            while (i < fallback.length) {
+              const d = fallback[i++];
+              try {
+                snapshot.workspacePrs[d.key] = {
+                  ...(await legacyWorktreePR(githubExec, d)),
+                  checked: now,
+                };
+              } catch (e) {
+                snapshot.workspacePrs[d.key] = {
+                  ...snapshot.workspacePrs[d.key],
+                  checked: now,
+                  error: safeError(e),
+                };
+              }
+            }
+          };
+          await Promise.all([worker(), worker()]);
+        };
+        const jiraLinks = async () => {
+          if (!missingJira.length) return;
+          try {
+            const items = await jiraBulk(
+              jiraExec,
+              this.config.jiraSite,
+              missingJira,
+            );
+            for (const key of missingJira)
+              snapshot.workspaceJira[key] = {
+                ...snapshot.workspaceJira[key],
+                checked: now,
+                error: "Jira ticket not returned",
+              };
+            for (const issue of items)
+              snapshot.workspaceJira[issue.key] = {
+                ...jiraBadge(issue),
+                checked: now,
+              };
+          } catch (e) {
+            this.log.record("jira.bulk error=" + failureKind(e));
+            for (const key of missingJira)
+              snapshot.workspaceJira[key] = {
+                ...snapshot.workspaceJira[key],
+                checked: now,
+                error: safeError(e),
+              };
+          }
+        };
+        await Promise.all([links(), jiraLinks()]);
+        snapshot.metrics.duration = Date.now() - now;
+        if (shared(LEASE)?.owner === owner) setShared(SNAPSHOT, snapshot);
+        this.log.record(
+          "sync duration_ms=" +
+            (Date.now() - now) +
+            " github_calls=" +
+            snapshot.metrics.githubCalls +
+            " jira_calls=" +
+            snapshot.metrics.jiraCalls +
+            " prs=" +
+            snapshot.github.prs.length +
+            " tickets=" +
+            snapshot.jira.assigned.length +
+            " github_status=" +
+            (snapshot.github.error ? "stale" : "ok") +
+            " jira_status=" +
+            (snapshot.jira.error ? "stale" : "ok") +
+            " graphql_cost=" +
+            (snapshot.github.cost ?? 0),
+        );
+      } catch (e) {
+        failedAt = Date.now();
+        this.log.record("sync error=" + failureKind(e));
+        throw e;
+      } finally {
+        if (shared(LEASE)?.owner === owner) setShared(LEASE, null);
+        if (activeRun === owner) activeRun = null;
+        await this.log.flush();
+        cx.notify();
+      }
+    });
+  }
+}

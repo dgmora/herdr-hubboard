@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Hubboard",
+  "palette": [
+    {
+      "title": "Toggle work board",
+      "command": "hubboard.toggle-board",
+      "group": "Layout",
+      "words": "tickets github review dashboard workspace terminal"
+    }
+  ]
+}
