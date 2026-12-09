@@ -484,8 +484,8 @@ export function workspaceRefreshDue(snapshot, demands, now, interval) {
     (d) =>
       refreshDue(snapshot.workspacePrs[d.key], now, interval) ||
       (d.ticket &&
-        !snapshot.jira.issues[d.ticket] &&
-        refreshDue(snapshot.workspaceJira[d.ticket], now, interval)),
+        !snapshot.tickets.issues[d.ticket] &&
+        refreshDue(snapshot.workspaceTickets[d.ticket], now, interval)),
   );
 }
 export function age(iso, now = Date.now()) {

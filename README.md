@@ -1,8 +1,8 @@
 # hubboard
 
 A keyboard-driven work board for [Herdr.app](https://herdr.dev). It shows your
-GitHub pull requests grouped by whose turn it is, and optionally your Jira
-tickets grouped by workflow status, next to your Herdr workspaces.
+GitHub pull requests grouped by whose turn it is, and optionally tickets from
+a ticket system grouped by workflow status, next to your Herdr workspaces.
 
 - **My work**: your PRs and tickets. PRs sit in *Needs me*, *Ready to merge*,
   *In progress* or *Waiting*, and the five newest merged PRs in *Done*.
@@ -10,7 +10,7 @@ tickets grouped by workflow status, next to your Herdr workspaces.
   *To review*, *To re-review* and *Waiting on author*. It uses explicit review
   requests, not guesses from commits. A review counts as handled once its
   threads are outdated, resolved or answered.
-- **Tickets** (with Jira): assigned tickets by status, plus unassigned tickets
+- **Tickets** (with a ticket system): assigned tickets by status, plus unassigned tickets
   you reported in a collapsed *Reported* column.
 - A detail panel shows the PR or ticket with its comments rendered as Markdown.
 - Cards link to the Herdr workspace whose branch matches the PR or ticket.
@@ -21,7 +21,8 @@ tickets grouped by workflow status, next to your Herdr workspaces.
 - Herdr.app.
 - [`gh`](https://cli.github.com), logged in as an account that belongs to the
   configured organization.
-- Optional: the `twg` CLI with Jira access, for tickets.
+- Optional, for tickets: a supported ticket system's CLI. Today that is Jira
+  through the `twg` CLI.
 
 ## Install
 
@@ -85,7 +86,7 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
         "excludedLogin": "my-personal-login",
         "repoAliases": { "acme/very-long-repository-name": "VLRN" }
       },
-      "jiraSite": "acme.atlassian.net",
+      "tickets": { "provider": "jira", "site": "acme.atlassian.net" },
       "shell": "/bin/zsh"
     }
   }
@@ -104,10 +105,18 @@ theme and with any layout that includes these blocks.
 | `github.excludedLogin` | no | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it. |
 | `github.login` | no | The only login the board may use. |
 | `github.repoAliases` | no | Short names shown on cards instead of `owner/repo`. |
-| `jiraSite` | no | Jira site, such as `acme.atlassian.net`. Leave it out for a GitHub-only board. |
-| `shell` | no | Login shell to run `gh` and `twg` through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
+| `tickets.provider` | no | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board. |
+| `tickets.site` | with `jira` | Jira site, such as `acme.atlassian.net`. |
+| `shell` | no | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
 
 Ticket keys are read from branch names, for example `feature/ENG-123/title`.
+
+### Ticket systems
+
+Ticket systems are adapters in `hubboard/tickets.js`. An adapter reports its
+`name`, fetches your open tickets (`assigned`), looks tickets up by key
+(`lookup`), colours a status (`badge`) and builds links (`url`, `commentUrl`).
+Jira is the only one so far; GitHub Issues would be another entry there.
 
 ## Keys
 

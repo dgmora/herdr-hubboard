@@ -17,19 +17,16 @@ import {
   matchingPR,
   prKeys,
   badgeFor,
-  jiraBadge,
   refreshDue,
   workspaceRefreshDue,
 } from "./model.js";
 import {
   discoverGitHub,
-  jiraQuery,
-  jiraBulk,
   viaShell,
-  ISSUE_FIELDS,
   lookupWorktrees,
   legacyWorktreePR,
 } from "./providers.js";
+import { ticketSystem } from "./tickets.js";
 
 export const SNAPSHOT = "work.snapshot.v1";
 export const DEMANDS = "work.demands.v1";
@@ -63,7 +60,8 @@ export function scopeFor(config) {
     config?.github?.cwd,
     config?.github?.login ?? null,
     config?.github?.excludedLogin ?? null,
-    config?.jiraSite,
+    config?.tickets?.provider ?? null,
+    config?.tickets?.site ?? null,
   ]);
 }
 export function visibleSnapshot() {
@@ -141,8 +139,8 @@ export function boardCards(snapshot) {
   return {
     mine: mine.sort(oldest((p) => p.createdAt)),
     reviews: reviews.sort(oldest((p) => p.createdAt)),
-    jira: (snapshot?.jira?.assigned ?? [])
-      .map((k) => snapshot.jira.issues[k])
+    tickets: (snapshot?.tickets?.assigned ?? [])
+      .map((k) => snapshot.tickets.issues[k])
       .filter(Boolean)
       .sort(oldest((i) => i.created)),
   };
@@ -162,9 +160,9 @@ function empty(scope) {
   return {
     scope,
     github: { prs: [], login: null },
-    jira: { assigned: [], issues: {} },
+    tickets: { assigned: [], issues: {} },
     workspacePrs: {},
-    workspaceJira: {},
+    workspaceTickets: {},
     refreshHandled: 0,
   };
 }
@@ -191,7 +189,11 @@ export class WorkSync {
       await this.log.flush();
     });
     if (scopeFor(shared(CONFIG)) !== this.scope)
-      setShared(CONFIG, { github: config.github, jiraSite: config.jiraSite });
+      setShared(CONFIG, {
+        github: config.github,
+        tickets: config.tickets,
+        ticketUrl: ticketSystem(config)?.url("{key}") ?? null,
+      });
     if (shared(SNAPSHOT)?.scope !== this.scope)
       setShared(SNAPSHOT, empty(this.scope));
     cx.timer.every(3000, (cx) => this.tick(cx));
@@ -218,15 +220,16 @@ export class WorkSync {
     this.lastActive = w.active;
     const wait = onBlur ? ON_BLUR : INTERVAL;
     const ghDue = refreshDue(current.github, now, wait, manual);
-    const jiraDue =
-      !!this.config.jiraSite && refreshDue(current.jira, now, wait, manual);
+    const tickets = ticketSystem(this.config);
+    const ticketsDue =
+      !!tickets && refreshDue(current.tickets, now, wait, manual);
     const linksDue = workspaceRefreshDue(current, demands, now, INTERVAL);
     const lease = shared(LEASE);
     if (activeRun === this.owner && lease?.owner === this.owner) {
       setShared(LEASE, { owner: this.owner, expires: now + LEASE_MS });
       return;
     }
-    if (!ghDue && !jiraDue && !linksDue) return;
+    if (!ghDue && !ticketsDue && !linksDue) return;
     if (!manual && now - failedAt < RETRY) return;
     if (activeRun || (lease?.expires > now && lease.owner !== this.owner))
       return;
@@ -239,17 +242,17 @@ export class WorkSync {
         ...current,
         refreshHandled: Math.max(current.refreshHandled ?? 0, refreshAt),
         github: { ...current.github },
-        jira: { ...current.jira, issues: { ...current.jira.issues } },
+        tickets: { ...current.tickets, issues: { ...current.tickets.issues } },
         workspacePrs: { ...current.workspacePrs },
-        workspaceJira: { ...current.workspaceJira },
-        metrics: { githubCalls: 0, jiraCalls: 0, checked: now },
+        workspaceTickets: { ...current.workspaceTickets },
+        metrics: { githubCalls: 0, ticketCalls: 0, checked: now },
       };
       const githubExec = this.log.instrument((...args) => {
         snapshot.metrics.githubCalls++;
         return exec(...viaShell(this.config.shell, ...args));
       });
-      const jiraExec = this.log.instrument((...args) => {
-        snapshot.metrics.jiraCalls++;
+      const ticketsExec = this.log.instrument((...args) => {
+        snapshot.metrics.ticketCalls++;
         return exec(...viaShell(this.config.shell, ...args));
       });
       try {
@@ -291,28 +294,23 @@ export class WorkSync {
             }
           }
         };
-        const jiraTask = async () => {
-          if (!jiraDue) return;
-          snapshot.jira.lastAttempt = now;
+        const ticketsTask = async () => {
+          if (!ticketsDue) return;
+          snapshot.tickets.lastAttempt = now;
           try {
-            const issues = await jiraQuery(jiraExec, this.config.jiraSite);
+            const issues = await tickets.assigned(ticketsExec);
             const assigned = new Set(issues.map((i) => i.key));
             // PRs name tickets assigned to others too; the detail panel shows those as well.
             const named = [
               ...new Set(snapshot.github.prs.flatMap((p) => prKeys(p))),
             ].filter((k) => !assigned.has(k));
             const linked = named.length
-              ? await jiraBulk(
-                  jiraExec,
-                  this.config.jiraSite,
-                  named,
-                  ISSUE_FIELDS,
-                ).catch((e) => {
-                  this.log.record("jira.linked error=" + failureKind(e));
+              ? await tickets.lookup(ticketsExec, named, true).catch((e) => {
+                  this.log.record("tickets.linked error=" + failureKind(e));
                   return [];
                 })
               : [];
-            snapshot.jira = {
+            snapshot.tickets = {
               assigned: [...assigned],
               issues: Object.fromEntries(
                 [...issues, ...linked].map((i) => [i.key, i]),
@@ -322,28 +320,28 @@ export class WorkSync {
               error: null,
             };
           } catch (e) {
-            this.log.record("jira.sync error=" + failureKind(e));
-            snapshot.jira.error = safeError(e);
+            this.log.record("tickets.sync error=" + failureKind(e));
+            snapshot.tickets.error = safeError(e);
           }
         };
-        await Promise.all([ghTask(), jiraTask()]);
+        await Promise.all([ghTask(), ticketsTask()]);
         const keep = new Set(demands.map((d) => d.key));
         for (const key of Object.keys(snapshot.workspacePrs))
           if (!keep.has(key)) delete snapshot.workspacePrs[key];
-        const jiraKeys = new Set(
-          this.config.jiraSite
+        const ticketKeys = new Set(
+          tickets
             ? demands.map((d) => d.ticket).filter(Boolean)
             : [],
         );
-        for (const key of Object.keys(snapshot.workspaceJira))
-          if (!jiraKeys.has(key)) delete snapshot.workspaceJira[key];
+        for (const key of Object.keys(snapshot.workspaceTickets))
+          if (!ticketKeys.has(key)) delete snapshot.workspaceTickets[key];
 
-        const missingJira = [...jiraKeys].filter(
+        const missingTickets = [...ticketKeys].filter(
           (k) =>
-            !snapshot.jira.issues[k] &&
+            !snapshot.tickets.issues[k] &&
             (manual ||
-              jiraDue ||
-              refreshDue(snapshot.workspaceJira[k], now, INTERVAL)),
+              ticketsDue ||
+              refreshDue(snapshot.workspaceTickets[k], now, INTERVAL)),
         );
         const links = async () => {
           const dueWork = [],
@@ -442,36 +440,32 @@ export class WorkSync {
           };
           await Promise.all([worker(), worker()]);
         };
-        const jiraLinks = async () => {
-          if (!missingJira.length) return;
+        const ticketLinks = async () => {
+          if (!missingTickets.length) return;
           try {
-            const items = await jiraBulk(
-              jiraExec,
-              this.config.jiraSite,
-              missingJira,
-            );
-            for (const key of missingJira)
-              snapshot.workspaceJira[key] = {
-                ...snapshot.workspaceJira[key],
+            const items = await tickets.lookup(ticketsExec, missingTickets);
+            for (const key of missingTickets)
+              snapshot.workspaceTickets[key] = {
+                ...snapshot.workspaceTickets[key],
                 checked: now,
-                error: "Jira ticket not returned",
+                error: "Ticket not returned",
               };
             for (const issue of items)
-              snapshot.workspaceJira[issue.key] = {
-                ...jiraBadge(issue),
+              snapshot.workspaceTickets[issue.key] = {
+                ...tickets.badge(issue),
                 checked: now,
               };
           } catch (e) {
-            this.log.record("jira.bulk error=" + failureKind(e));
-            for (const key of missingJira)
-              snapshot.workspaceJira[key] = {
-                ...snapshot.workspaceJira[key],
+            this.log.record("tickets.bulk error=" + failureKind(e));
+            for (const key of missingTickets)
+              snapshot.workspaceTickets[key] = {
+                ...snapshot.workspaceTickets[key],
                 checked: now,
                 error: safeError(e),
               };
           }
         };
-        await Promise.all([links(), jiraLinks()]);
+        await Promise.all([links(), ticketLinks()]);
         snapshot.metrics.duration = Date.now() - now;
         if (shared(LEASE)?.owner === owner) setShared(SNAPSHOT, snapshot);
         this.log.record(
@@ -479,16 +473,16 @@ export class WorkSync {
             (Date.now() - now) +
             " github_calls=" +
             snapshot.metrics.githubCalls +
-            " jira_calls=" +
-            snapshot.metrics.jiraCalls +
+            " ticket_calls=" +
+            snapshot.metrics.ticketCalls +
             " prs=" +
             snapshot.github.prs.length +
             " tickets=" +
-            snapshot.jira.assigned.length +
+            snapshot.tickets.assigned.length +
             " github_status=" +
             (snapshot.github.error ? "stale" : "ok") +
-            " jira_status=" +
-            (snapshot.jira.error ? "stale" : "ok") +
+            " tickets_status=" +
+            (snapshot.tickets.error ? "stale" : "ok") +
             " graphql_cost=" +
             (snapshot.github.cost ?? 0),
         );

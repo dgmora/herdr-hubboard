@@ -379,8 +379,8 @@ test("matched ticket is not a missing sidebar lookup", () => {
   const now = 1000000,
     snapshot = {
       workspacePrs: { x: { checked: now } },
-      workspaceJira: {},
-      jira: { issues: { "ENG-1": { key: "ENG-1" } } },
+      workspaceTickets: {},
+      tickets: { issues: { "ENG-1": { key: "ENG-1" } } },
     };
   assert.equal(
     workspaceRefreshDue(snapshot, [{ key: "x", ticket: "ENG-1" }], now, 300000),

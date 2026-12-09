@@ -24,13 +24,13 @@ import {
 } from "herdr";
 import {
   age,
-  jiraBadge,
   fuzzyFilter,
   prKeys,
   ticketOnlyColumn,
   eventId,
   workCards,
 } from "./model.js";
+import { ticketSystem } from "./tickets.js";
 import {
   DEMANDS,
   REFRESH,
@@ -98,7 +98,7 @@ const KEYS = [
   {
     keys: ["gt"],
     action: "browserTicket",
-    help: "Open the Jira ticket in the browser",
+    help: "Open the ticket in the browser",
   },
   {
     keys: ["y"],
@@ -337,7 +337,7 @@ function githubText(text) {
 }
 function cardText(item) {
   const p = item.data;
-  return item.kind === "jira"
+  return item.kind === "ticket"
     ? [p.key ?? "", p.summary ?? p.key ?? ""]
     : [
         repoName(p) +
@@ -402,11 +402,11 @@ const BADGE_TONE = {
   red: "ansi1",
   purple: "#8957e5", // GitHub's merged purple, not a theme key
 };
-function ticketPills(pr, t, bg) {
+function ticketPills(pr, t, bg, badgeFor) {
   const snapshot = visibleSnapshot();
   return prKeys(pr).map((key) => {
-    const issue = snapshot?.jira?.issues?.[key];
-    const badge = issue ? jiraBadge(issue) : snapshot?.workspaceJira?.[key];
+    const issue = snapshot?.tickets?.issues?.[key];
+    const badge = issue ? badgeFor(issue) : snapshot?.workspaceTickets?.[key];
     return pill(
       key,
       t[BADGE_TONE[badge?.color]] ?? BADGE_TONE[badge?.color] ?? t.dim,
@@ -416,7 +416,7 @@ function ticketPills(pr, t, bg) {
 }
 function linkMatches(item, demands) {
   const p = item.data,
-    ticket = item.kind === "jira" ? p.key : item.ticket?.key;
+    ticket = item.kind === "ticket" ? p.key : item.ticket?.key;
   return demands.filter(
     (d) =>
       (ticket && d.ticket === ticket) ||
@@ -448,7 +448,7 @@ function statusLabel(s) {
 function syncAge(snapshot) {
   const times = [
     snapshot?.github?.lastSuccess,
-    snapshot?.jira?.lastSuccess,
+    snapshot?.tickets?.lastSuccess,
   ].filter(Boolean);
   if (!times.length) return "–";
   const minutes = Math.floor((Date.now() - Math.min(...times)) / 60000);
@@ -738,17 +738,20 @@ export class WorkBoard {
     return this.visible().find((i) => i.id === this.selected);
   }
   url(item) {
-    return item.kind === "jira" ? this.ticketURL(item.data.key) : item.data.url;
+    return item.kind === "ticket" ? this.ticketURL(item.data.key) : item.data.url;
   }
   ticketPills(pr, t, bg) {
-    return this.config?.jiraSite ? ticketPills(pr, t, bg) : [];
+    const tickets = this.tickets;
+    return tickets ? ticketPills(pr, t, bg, tickets.badge) : [];
+  }
+  get tickets() {
+    return ticketSystem(this.config);
   }
   ticketURL(key) {
-    const site = this.config?.jiraSite;
-    return key && site ? "https://" + site + "/browse/" + key : null;
+    return (key && this.tickets?.url(key)) || null;
   }
   ticketKey(item) {
-    return item.kind === "jira"
+    return item.kind === "ticket"
       ? item.data.key
       : (item.ticket?.key ?? prKeys(item.data)[0]);
   }
@@ -937,7 +940,7 @@ export class WorkBoard {
     if (this.detail && ["line", "edge", "section"].includes(action)) return;
     if (event && action === "open")
       return openURL(event.url ?? item?.data.url, cx);
-    if (event && !event.jira && action === "seen") return this.dismissEvent(event, cx);
+    if (event && !event.ticket && action === "seen") return this.dismissEvent(event, cx);
     if (event && action === "yank") {
       const url = event.url ?? item?.data.url;
       if (!url) return;
@@ -1060,7 +1063,7 @@ export class WorkBoard {
         break;
     }
   }
-  // Shift+label on a Jira/GitHub card opens it in the browser.
+  // Shift+label on a ticket or PR card opens it in the browser.
   hintKey(k, cx) {
     const shift = k.startsWith("shift-");
     if (shift) k = k.slice(6);
@@ -1336,7 +1339,7 @@ export class WorkBoard {
       kind,
       data,
       ticket,
-      id: kind === "jira" ? "jira-" + data.key : "pr-" + data.id,
+      id: kind === "ticket" ? "ticket-" + data.key : "pr-" + data.id,
     };
   }
   matches(item) {
@@ -1347,7 +1350,7 @@ export class WorkBoard {
   }
   card(item, t, demands, allPRs, cx) {
     const p = item.data;
-    const jira = item.kind === "jira";
+    const isTicket = item.kind === "ticket";
     const links = linkMatches(item, demands);
     const [label, title] = cardText(item);
     const current = Boolean(this.query) && this.selected === item.id;
@@ -1389,14 +1392,14 @@ export class WorkBoard {
                     .text_size(11)
                     .font_semibold()
                     .truncate()
-                    .text_color(jira ? t.ansi12 : t.ansi14)
+                    .text_color(isTicket ? t.ansi12 : t.ansi14)
                     .child(highlight(label, this.query, current, t)),
                   (cx) => openURL(this.url(item), cx),
                   t,
                 ),
               ),
           )
-          .when(!jira, (e) =>
+          .when(!isTicket, (e) =>
             e.children(
               this.ticketPills(p, t, bg).map((pill, i) => {
                 const key = prKeys(p)[i];
@@ -1445,7 +1448,7 @@ export class WorkBoard {
               .child(highlight(item.ticket.summary, this.query, current, t)),
           ),
       )
-      .when(!jira && p.author?.login && p.author.login !== this.login, (e) =>
+      .when(!isTicket && p.author?.login && p.author.login !== this.login, (e) =>
         e.child(
           div()
             .text_size(11)
@@ -1453,7 +1456,7 @@ export class WorkBoard {
             .child("@" + p.author.login),
         ),
       )
-      .when(!jira && p.createdAt, (e) =>
+      .when(!isTicket && p.createdAt, (e) =>
         e.child(
           div()
             .text_size(11)
@@ -1470,7 +1473,7 @@ export class WorkBoard {
             ),
         ),
       )
-      .when(!jira, (e) =>
+      .when(!isTicket, (e) =>
         e.children(
           (p.reasons ?? []).map((reason) =>
             div().text_size(11).text_color(tone(t, p.column)).child(reason),
@@ -1483,7 +1486,7 @@ export class WorkBoard {
   }
   group(title, columns, items, t, demands, allPRs, cx) {
     const columnOf = (item) =>
-      item.kind === "jira" ? ticketOnlyColumn(item.data) : item.data.column;
+      item.kind === "ticket" ? ticketOnlyColumn(item.data) : item.data.column;
     const groups = columns
       .map((col) => {
         const inCol = items.filter((item) => columnOf(item) === col);
@@ -1689,7 +1692,7 @@ export class WorkBoard {
       .child(cards)
       .when(Boolean(more), (e) => e.child(more));
   }
-  // Jira text arrives with the sync; render it as Markdown with HTML off and only https links opening.
+  // Ticket text arrives with the sync; render it as Markdown with HTML off and only https links opening.
   markdown(id, value, t) {
     if (!value) return caption("None", t);
     return TextView.markdown(id, value)
@@ -1946,23 +1949,23 @@ export class WorkBoard {
       );
   }
   detailsPanel(t, snapshot, demands, prs, cx) {
-    const issues = snapshot?.jira?.issues ?? {};
+    const issues = snapshot?.tickets?.issues ?? {};
     const pr = prs.find((p) => "pr-" + p.id === this.detail);
     const ticket = pr
       ? issues[prKeys(pr).find((k) => issues[k])]
-      : issues[this.detail?.replace(/^jira-/, "")];
+      : issues[this.detail?.replace(/^ticket-/, "")];
     if (pr && (!ticket || this.detailTab !== "ticket"))
       return this.prPanel(t, pr, ticket);
     return ticket ? this.ticketPanel(t, ticket, pr, demands, prs) : null;
   }
   ticketPanel(t, p, pr, demands, prs) {
-    const item = this.item("jira", p);
-    const url = "https://" + this.config.jiraSite + "/browse/" + p.key;
+    const item = this.item("ticket", p);
+    const url = this.tickets.url(p.key);
     const linked = linkMatches(item, demands);
     const thread = p.comment?.comments ?? [];
     this.detailEvents = thread.map((c) => ({
-      jira: true,
-      url: c.id ? url + "?focusedCommentId=" + c.id : url,
+      ticket: true,
+      url: c.id ? this.tickets.commentUrl(p.key, c.id) : url,
     }));
     const related = prs.filter((pr) => prKeys(pr).includes(p.key));
     const label = (text) =>
@@ -2128,7 +2131,7 @@ export class WorkBoard {
           .when((p.comment?.total ?? 0) > thread.length, (e) =>
             e.child(
               caption(
-                "Older comments omitted; open Jira for the full thread.",
+                "Older comments omitted; open " + this.tickets.name + " for the full thread.",
                 t,
               ),
             ),
@@ -2218,8 +2221,8 @@ export class WorkBoard {
             ),
           )
           .child(
-            source("Jira", snapshot?.jira, m?.jiraCalls).child(
-              caption((snapshot?.jira?.assigned?.length ?? 0) + " tickets", t),
+            source(this.tickets?.name ?? "Tickets", snapshot?.tickets, m?.ticketCalls).child(
+              caption((snapshot?.tickets?.assigned?.length ?? 0) + " tickets", t),
             ),
           )
           .child(
@@ -2371,9 +2374,9 @@ export class WorkBoard {
     this.groupSections = [];
     this.labels = hintLabels(this.targetCount ?? 0);
     this.targets = [];
-    const work = workCards(cards.mine, cards.jira)
+    const work = workCards(cards.mine, cards.tickets)
       .map(({ pr, ticket }) =>
-        pr ? this.item("pr", pr, ticket) : this.item("jira", ticket),
+        pr ? this.item("pr", pr, ticket) : this.item("ticket", ticket),
       )
       .filter(
         (i) =>
@@ -2434,7 +2437,7 @@ export class WorkBoard {
           cx,
         ),
       );
-    const detail = this.config?.jiraSite
+    const detail = this.tickets
       ? this.detailsPanel(t, snapshot, demands, allPRs, cx)
       : null;
     const view = v_flex()
@@ -2561,13 +2564,19 @@ export class WorkBoard {
               .child(
                 div()
                   .text_size(11)
-                  .text_color(snapshot?.jira?.error ? t.blocked : t.dim)
+                  .text_color(snapshot?.tickets?.error ? t.blocked : t.dim)
                   .tooltip(
                     "Last sync cycle: " +
-                      (snapshot?.metrics?.jiraCalls ?? 0) +
-                      " Jira CLI calls",
+                      (snapshot?.metrics?.ticketCalls ?? 0) +
+                      " " +
+                      (this.tickets?.name ?? "ticket") +
+                      " CLI calls",
                   )
-                  .child("Jira · " + statusLabel(snapshot?.jira)),
+                  .child(
+                    (this.tickets?.name ?? "Tickets") +
+                      " · " +
+                      statusLabel(snapshot?.tickets),
+                  ),
               ),
           )
           .when(this.showSync, (e) =>
