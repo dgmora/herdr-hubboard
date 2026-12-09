@@ -27,7 +27,10 @@ import {
   legacyWorktreePR,
 } from "./providers.js";
 import { ticketSystem } from "./tickets.js";
+import { demoSnapshot } from "./demo.js";
 
+const STACK = "hubboard";
+const BOARD = "hubboard-board";
 export const SNAPSHOT = "work.snapshot.v1";
 export const DEMANDS = "work.demands.v1";
 export const REFRESH = "work.refresh.v1";
@@ -69,13 +72,13 @@ export function visibleSnapshot() {
   return s?.scope === scopeFor(shared(CONFIG)) ? s : null;
 }
 export function boardShown() {
-  return findNode(layout(), "work-body")?.active === "work-board";
+  return findNode(layout(), STACK)?.active === BOARD;
 }
 export function showBoard(show) {
-  run("layout.select", {
-    stack: "work-body",
-    child: show ? "work-board" : "workspace-content",
-  });
+  const other = findNode(layout(), STACK)?.children?.find(
+    (c) => c.id !== BOARD,
+  )?.id;
+  run("layout.select", { stack: STACK, child: show ? BOARD : other });
 }
 export function boardCards(snapshot) {
   const login = snapshot?.github?.login,
@@ -194,6 +197,7 @@ export class WorkSync {
         tickets: config.tickets,
         ticketUrl: ticketSystem(config)?.url("{key}") ?? null,
       });
+    if (config.demo) return setShared(SNAPSHOT, demoSnapshot(this.scope));
     if (shared(SNAPSHOT)?.scope !== this.scope)
       setShared(SNAPSHOT, empty(this.scope));
     cx.timer.every(3000, (cx) => this.tick(cx));

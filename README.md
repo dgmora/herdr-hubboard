@@ -42,19 +42,19 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
    holds the configuration.
 2. **`nav`** is the *Workspaces / Board* switch with the attention count,
    usually at the bottom of the sidebar.
-3. **`board`** is the board itself. It must be the child with id `work-board`
-   of a stack with id `work-body`. The stack's other child, with id
-   `workspace-content`, is what you normally see (your terminals).
+3. **`board`** is the board itself. It must be the child with id `hubboard-board`
+   of a stack with id `hubboard`. The stack's other child is what you normally
+   see (your terminals); wrap your existing content in it.
 
 ```json
 {
-  "id": "work-body",
+  "id": "hubboard",
   "type": "stack",
   "active": "workspace-content",
   "children": [
     { "id": "workspace-content", "type": "row", "children": ["…your panes…"] },
     {
-      "id": "work-board",
+      "id": "hubboard-board",
       "type": "block",
       "content": { "mod": "hubboard", "props": { "role": "board" } }
     }
@@ -64,7 +64,7 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
 
 ```json
 {
-  "id": "work-navigation",
+  "id": "hubboard-nav",
   "type": "block",
   "size": { "px": 36 },
   "content": { "mod": "hubboard", "props": { "role": "nav" } }
@@ -73,7 +73,7 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
 
 ```json
 {
-  "id": "work-sync",
+  "id": "hubboard-sync",
   "type": "block",
   "size": { "px": 0 },
   "content": {
@@ -93,8 +93,13 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
 }
 ```
 
-The board only switches what the `work-body` stack shows, so it works with any
+The board only switches what the `hubboard` stack shows, so it works with any
 theme and with any layout that includes these blocks.
+
+### Demo
+
+Set `"demo": true` on the `sync` block to fill the board with made-up data
+instead of calling any CLI, to try the board or take screenshots.
 
 ### Configuration (`sync` props)
 
