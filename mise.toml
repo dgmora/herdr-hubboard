@@ -1,0 +1,7 @@
+[tools]
+node = "lts"
+"npm:prettier" = "3"
+"github:evilmartians/lefthook" = "latest"
+
+[hooks]
+postinstall = "lefthook install"
