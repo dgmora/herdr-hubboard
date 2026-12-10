@@ -4,14 +4,14 @@ A keyboard-driven work board for [Herdr.app](https://herdr.dev). It shows your
 GitHub pull requests grouped by whose turn it is, and optionally tickets from
 a ticket system grouped by workflow status, next to your Herdr workspaces.
 
-- **My work**: your PRs and tickets. PRs sit in *Needs me*, *Ready to merge*,
-  *In progress* or *Waiting*, and the five newest merged PRs in *Done*.
+- **My work**: your PRs and tickets. PRs sit in _Needs me_, _Ready to merge_,
+  _In progress_ or _Waiting_, and the five newest merged PRs in _Done_.
 - **Reviews**: PRs that request your review (or your team's), split into
-  *To review*, *To re-review* and *Waiting on author*. It uses explicit review
+  _To review_, _To re-review_ and _Waiting on author_. It uses explicit review
   requests, not guesses from commits. A review counts as handled once its
   threads are outdated, resolved or answered.
 - **Tickets** (with a ticket system): assigned tickets by status, plus unassigned tickets
-  you reported in a collapsed *Reported* column.
+  you reported in a collapsed _Reported_ column.
 - A detail panel shows the PR or ticket with its comments rendered as Markdown.
 - Cards link to the Herdr workspace whose branch matches the PR or ticket.
 - The sidebar switch shows how many items need you and when the board last synced.
@@ -40,7 +40,7 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
 
 1. **`sync`** fetches data. Place it once, anywhere, as a zero-size block. It
    holds the configuration.
-2. **`nav`** is the *Workspaces / Board* switch with the attention count,
+2. **`nav`** is the _Workspaces / Board_ switch with the attention count,
    usually at the bottom of the sidebar.
 3. **`board`** is the board itself. It must be the child with id `hubboard-board`
    of a stack with id `hubboard`. The stack's other child is what you normally
@@ -103,16 +103,16 @@ instead of calling any CLI, to try the board or take screenshots.
 
 ### Configuration (`sync` props)
 
-| Prop | Required | Meaning |
-| --- | --- | --- |
-| `github.org` | yes | Organization whose PRs the board shows. You must be a member. |
-| `github.cwd` | yes | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token. |
-| `github.excludedLogin` | no | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it. |
-| `github.login` | no | The only login the board may use. |
-| `github.repoAliases` | no | Short names shown on cards instead of `owner/repo`. |
-| `tickets.provider` | no | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board. |
-| `tickets.site` | with `jira` | Jira site, such as `acme.atlassian.net`. |
-| `shell` | no | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
+| Prop                   | Required    | Meaning                                                                                                                                           |
+| ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github.org`           | yes         | Organization whose PRs the board shows. You must be a member.                                                                                     |
+| `github.cwd`           | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
+| `github.excludedLogin` | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
+| `github.login`         | no          | The only login the board may use.                                                                                                                 |
+| `github.repoAliases`   | no          | Short names shown on cards instead of `owner/repo`.                                                                                               |
+| `tickets.provider`     | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                               |
+| `tickets.site`         | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                          |
+| `shell`                | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
 
 Ticket keys are read from branch names, for example `feature/ENG-123/title`.
 
@@ -125,7 +125,7 @@ Jira is the only one so far; GitHub Issues would be another entry there.
 
 ## Keys
 
-Toggle the board from the command palette (*Toggle work board*) or bind
+Toggle the board from the command palette (_Toggle work board_) or bind
 `hubboard.toggle-board` in `~/.config/herdr-app/keys.json`:
 
 ```json
@@ -134,26 +134,26 @@ Toggle the board from the command palette (*Toggle work board*) or bind
 
 On the board, press `?` for the full list:
 
-| Keys | Action |
-| --- | --- |
-| `h` `j` `k` `l` | Move between cards; in the panel, between comments |
-| `0` `$` | First / last card in the row |
-| `gg` `G` | Top / bottom of the column |
-| `[` `]` | Previous / next section |
-| `Ctrl-d` `Ctrl-u` | Scroll the open item |
-| `o`, `Enter` | Open the card in the panel |
-| `Tab` | Switch the panel between the PR and its ticket |
-| `x` | Mark a review seen until something new happens |
-| `X` | Ignore a review for good, or stop ignoring it |
-| `O`, `gp`, `gt` | Open in the browser: the card, the PR, the ticket |
-| `gs` | Go to the card's workspace |
-| `y`, `Y` | Copy the card's URL, the ticket's URL |
-| `f` | Label everything clickable; type a label to click it |
-| `a` | Toggle the *Needs attention* filter |
-| `/`, `n`, `N` | Search, next / previous match |
-| `r` | Sync now |
-| `:` | Command line: `q`, `noh`, `sync`, `syncPause`, `syncResume`, `help` |
-| `Esc` | Close hints, search or the panel |
+| Keys              | Action                                                              |
+| ----------------- | ------------------------------------------------------------------- |
+| `h` `j` `k` `l`   | Move between cards; in the panel, between comments                  |
+| `0` `$`           | First / last card in the row                                        |
+| `gg` `G`          | Top / bottom of the column                                          |
+| `[` `]`           | Previous / next section                                             |
+| `Ctrl-d` `Ctrl-u` | Scroll the open item                                                |
+| `o`, `Enter`      | Open the card in the panel                                          |
+| `Tab`             | Switch the panel between the PR and its ticket                      |
+| `x`               | Mark a review seen until something new happens                      |
+| `X`               | Ignore a review for good, or stop ignoring it                       |
+| `O`, `gp`, `gt`   | Open in the browser: the card, the PR, the ticket                   |
+| `gs`              | Go to the card's workspace, or create one                           |
+| `y`, `Y`          | Copy the card's URL, the ticket's URL                               |
+| `f`               | Label everything clickable; type a label to click it                |
+| `a`               | Toggle the _Needs attention_ filter                                 |
+| `/`, `n`, `N`     | Search, next / previous match                                       |
+| `r`               | Sync now                                                            |
+| `:`               | Command line: `q`, `noh`, `sync`, `syncPause`, `syncResume`, `help` |
+| `Esc`             | Close hints, search or the panel                                    |
 
 ## Syncing and logs
 

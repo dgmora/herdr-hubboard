@@ -21,6 +21,7 @@ import {
   checking,
   focused,
   settings,
+  panes,
 } from "herdr";
 import {
   age,
@@ -93,7 +94,11 @@ const KEYS = [
     action: "browser",
     help: "Open in the browser: the PR, or the ticket when there is none",
   },
-  { keys: ["gs"], action: "space", help: "Go to the card's workspace" },
+  {
+    keys: ["gs"],
+    action: "space",
+    help: "Go to the card's workspace, or create one",
+  },
   { keys: ["gp"], action: "browserPR", help: "Open the PR in the browser" },
   {
     keys: ["gt"],
@@ -1005,6 +1010,7 @@ export class WorkBoard {
       case "space": {
         const link = item && linkMatches(item, shared(DEMANDS) ?? [])[0];
         if (link) this.jump(link);
+        else if (item) this.newSpace(item, cx);
         break;
       }
       case "browserPR":
@@ -1367,6 +1373,38 @@ export class WorkBoard {
       );
   }
 
+  async newSpace(item, cx) {
+    const pr = item.kind === "pr" ? item.data : null;
+    const repo = pr?.headRepository?.nameWithOwner;
+    const home = pr
+      ? (shared(DEMANDS) ?? []).find(
+          (d) => d.repository?.toLowerCase() === repo?.toLowerCase(),
+        )
+      : {
+          space: focused()?.space,
+          cwd: panes().find((p) => p.focused)?.cwd,
+        };
+    if (!home) {
+      this.message = "No space open for " + repo;
+      return cx.notify();
+    }
+    const branch = pr?.headRefName;
+    // The worktree dialog branches off HEAD when the branch is not local.
+    if (branch)
+      await exec("git", ["fetch", "origin", `${branch}:${branch}`], {
+        cwd: home.cwd,
+        on: home.on,
+        timeout: 60000,
+      }).catch(() => {});
+    showBoard(false);
+    openOverlay({
+      mod: "worktree",
+      kind: "dialog",
+      width: 460,
+      height: 280,
+      props: { space: home.space, folder: home.cwd, action: "new", branch },
+    });
+  }
   jump(d) {
     this.input.blur();
     showBoard(false);
