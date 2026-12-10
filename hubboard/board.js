@@ -1,4 +1,4 @@
-import { div } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import {
   h_flex,
   v_flex,
@@ -212,12 +212,7 @@ const REVIEWERS = [
   "Unknown",
 ];
 const WORK = ["To do", "Reported", ...AUTHORS];
-const ONLY_WHEN_USED = [
-  "Reported",
-  "Blocked / unknown",
-  "Unknown",
-  "Ignored",
-];
+const ONLY_WHEN_USED = ["Reported", "Blocked / unknown", "Unknown", "Ignored"];
 const STATUS_TONE = {
   "To do": "ansi12",
   "In progress": "ansi13",
@@ -340,9 +335,7 @@ function cardText(item) {
   return item.kind === "ticket"
     ? [p.key ?? "", p.summary ?? p.key ?? ""]
     : [
-        repoName(p) +
-          " #" +
-          p.number,
+        repoName(p) + " #" + p.number,
         p.title ?? "",
         ...(item.ticket ? [item.ticket.key, item.ticket.summary ?? ""] : []),
       ];
@@ -457,6 +450,39 @@ function syncAge(snapshot) {
     : minutes < 60
       ? minutes + "m"
       : Math.floor(minutes / 60) + "h";
+}
+
+const AGENT_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+const AGENT_TONE = {
+  blocked: "ansi9",
+  working: "ansi13",
+  done: "ansi10",
+  idle: "ansi12",
+};
+
+function workspacesIcon(t, space, bg) {
+  const agent = agents()
+    .filter((a) => a.space === space)
+    .reduce(
+      (top, a) =>
+        !top || AGENT_RANK[a.status] > AGENT_RANK[top.status] ? a : top,
+      null,
+    );
+  const color = agent ? t[AGENT_TONE[agent.status]] : t.muted;
+  const { icon, tint } = agent?.program ?? {};
+  return div()
+    .flex_none()
+    .p(2)
+    .rounded(4)
+    .bg(mix(bg, color, 0.16))
+    .text_color(color)
+    .child(
+      icon && !tint
+        ? image(icon).size(14)
+        : svg(
+            agent ? (icon ?? "icons/agent.svg") : "mods/hubboard/herdr.svg",
+          ).size(14),
+    );
 }
 
 export function nav() {
@@ -738,7 +764,9 @@ export class WorkBoard {
     return this.visible().find((i) => i.id === this.selected);
   }
   url(item) {
-    return item.kind === "ticket" ? this.ticketURL(item.data.key) : item.data.url;
+    return item.kind === "ticket"
+      ? this.ticketURL(item.data.key)
+      : item.data.url;
   }
   ticketPills(pr, t, bg) {
     const tickets = this.tickets;
@@ -940,7 +968,8 @@ export class WorkBoard {
     if (this.detail && ["line", "edge", "section"].includes(action)) return;
     if (event && action === "open")
       return openURL(event.url ?? item?.data.url, cx);
-    if (event && !event.ticket && action === "seen") return this.dismissEvent(event, cx);
+    if (event && !event.ticket && action === "seen")
+      return this.dismissEvent(event, cx);
     if (event && action === "yank") {
       const url = event.url ?? item?.data.url;
       if (!url) return;
@@ -1213,7 +1242,12 @@ export class WorkBoard {
       .border_1()
       .border_color(t.border)
       .text_size(13)
-      .child(div().pb(4).text_color(t.accent).child("+" + prefix))
+      .child(
+        div()
+          .pb(4)
+          .text_color(t.accent)
+          .child("+" + prefix),
+      )
       .children(
         rows.map(({ key, help }) =>
           h_flex()
@@ -1352,7 +1386,7 @@ export class WorkBoard {
     const p = item.data;
     const isTicket = item.kind === "ticket";
     const links = linkMatches(item, demands);
-    const [label, title] = cardText(item);
+    const [label] = cardText(item);
     const current = Boolean(this.query) && this.selected === item.id;
     const dim = this.cmd === "/" && !(this.query && this.matches(item));
     const bg = cardBg(t),
@@ -1406,83 +1440,70 @@ export class WorkBoard {
                 return this.cardLink(
                   item.id + "-ticket-" + key,
                   pill,
-                  (cx) =>
-                    openURL(
-                      this.ticketURL(key),
-                      cx,
-                    ),
+                  (cx) => openURL(this.ticketURL(key), cx),
                   t,
                 );
               }),
             ),
-          )
-          .when(links.length > 0, (e) =>
-            e.child(
-              this.cardLink(
-                item.id + "-space",
-                div()
-                  .text_size(10)
-                  .font_semibold()
-                  .text_color(t.ansi10)
-                  .tooltip("Open workspace")
-                  .child("›_"),
-                () => this.jump(links[0]),
-                t,
-              ),
-            ),
           ),
       )
-      .child(
-        div()
-          .text_size(13)
-          .text_color(ink(t))
-          .child(highlight(title, this.query, current, t)),
-      )
-      .when(
-        Boolean(item.ticket?.summary) && item.ticket.summary !== title,
-        (e) =>
-          e.child(
-            div()
-              .text_size(11)
-              .text_color(t.dim)
-              .child(highlight(item.ticket.summary, this.query, current, t)),
-          ),
-      )
-      .when(!isTicket && p.author?.login && p.author.login !== this.login, (e) =>
-        e.child(
-          div()
-            .text_size(11)
-            .text_color(t.dim)
-            .child("@" + p.author.login),
-        ),
-      )
-      .when(!isTicket && p.createdAt, (e) =>
-        e.child(
-          div()
-            .text_size(11)
-            .text_color(t.dim)
-            .child(
-              p.mergedAt
-                ? "merged " + age(p.mergedAt) + " ago"
-                : (p.activity?.requestedAt
-                    ? "Waiting " + age(p.activity.requestedAt) + " · "
-                    : "") +
-                    "opened " +
-                    age(p.createdAt) +
-                    " ago",
-            ),
-        ),
-      )
-      .when(!isTicket, (e) =>
-        e.children(
-          (p.reasons ?? []).map((reason) =>
-            div().text_size(11).text_color(tone(t, p.column)).child(reason),
-          ),
-        ),
-      );
+      .children(this.cardLines(item, links, current, t, bg));
     const select = (_e, cx) => this.select(item, cx);
     select.url = this.url(item);
     return this.hintable(row, select, t);
+  }
+  cardLines(item, links, current, t, bg) {
+    const p = item.data;
+    const isTicket = item.kind === "ticket";
+    const [, title] = cardText(item);
+    const small = (color, content) =>
+      div().text_size(11).text_color(color).child(content);
+    const lines = [
+      div()
+        .text_size(13)
+        .text_color(ink(t))
+        .child(highlight(title, this.query, current, t)),
+      item.ticket?.summary &&
+        item.ticket.summary !== title &&
+        small(t.dim, highlight(item.ticket.summary, this.query, current, t)),
+      !isTicket &&
+        p.author?.login &&
+        p.author.login !== this.login &&
+        small(t.dim, "@" + p.author.login),
+      !isTicket &&
+        p.createdAt &&
+        small(
+          t.dim,
+          p.mergedAt
+            ? "merged " + age(p.mergedAt) + " ago"
+            : (p.activity?.requestedAt
+                ? "Waiting " + age(p.activity.requestedAt) + " · "
+                : "") +
+                "opened " +
+                age(p.createdAt) +
+                " ago",
+        ),
+      ...(isTicket ? [] : (p.reasons ?? [])).map((reason) =>
+        small(tone(t, p.column), reason),
+      ),
+    ].filter(Boolean);
+    if (!links.length) return lines;
+    const chip = this.cardLink(
+      item.id + "-space",
+      div()
+        .tooltip("Open workspace")
+        .child(workspacesIcon(t, links[0].space, bg)),
+      () => this.jump(links[0]),
+      t,
+    );
+    return [
+      ...lines.slice(0, -1),
+      h_flex()
+        .gap(8)
+        .items_center()
+        .child(div().flex_1().min_w(0).child(lines.at(-1)))
+        .child(chip),
+    ];
   }
   group(title, columns, items, t, demands, allPRs, cx) {
     const columnOf = (item) =>
@@ -1493,7 +1514,11 @@ export class WorkBoard {
         if (col === "Done") return { col, items: this.done(inCol) };
         if (col === "Reported") {
           this.reportedTotal = inCol.length;
-          return { col, items: this.showReported ? inCol : [], total: inCol.length };
+          return {
+            col,
+            items: this.showReported ? inCol : [],
+            total: inCol.length,
+          };
         }
         return { col, items: inCol };
       })
@@ -1746,13 +1771,7 @@ export class WorkBoard {
       .child(tab("pr", "Pull request", "#" + pr.number))
       .child(tab("ticket", "Ticket", ticket.key))
       .child(div().flex_1())
-      .child(
-        div()
-          .pb(7)
-          .text_size(10)
-          .text_color(t.dim)
-          .child("⇥ to switch"),
-      );
+      .child(div().pb(7).text_size(10).text_color(t.dim).child("⇥ to switch"));
   }
   prPanel(t, pr, ticket) {
     const kinds = {
@@ -1847,11 +1866,7 @@ export class WorkBoard {
               return this.cardLink(
                 "detail-ticket-" + key,
                 pill,
-                (cx) =>
-                  openURL(
-                    this.ticketURL(key),
-                    cx,
-                  ),
+                (cx) => openURL(this.ticketURL(key), cx),
                 t,
               );
             }),
@@ -2010,7 +2025,6 @@ export class WorkBoard {
           )
           .child(div().flex_1())
           .child(
-
             this.btn(
               "detail-close",
               "×",
@@ -2131,7 +2145,9 @@ export class WorkBoard {
           .when((p.comment?.total ?? 0) > thread.length, (e) =>
             e.child(
               caption(
-                "Older comments omitted; open " + this.tickets.name + " for the full thread.",
+                "Older comments omitted; open " +
+                  this.tickets.name +
+                  " for the full thread.",
                 t,
               ),
             ),
@@ -2155,20 +2171,22 @@ export class WorkBoard {
               ),
           )
           .when(linked.length > 0, (e) =>
-            e
-              .child(label("Workspaces"))
-              .children(
-                linked
-                  .filter((d) => spaces().some((s) => s.id === d.space))
-                  .map((d, i) =>
-                    this.btn(
-                      "jump-" + i,
-                      "›_ " + d.branch,
-                      () => this.jump(d),
-                      t,
-                    ),
+            e.child(label("Workspaces")).children(
+              linked
+                .filter((d) => spaces().some((s) => s.id === d.space))
+                .map((d, i) =>
+                  this.btn(
+                    "jump-" + i,
+                    h_flex()
+                      .gap(6)
+                      .items_center()
+                      .child(workspacesIcon(t, d.space, panelBg(t)))
+                      .child(d.branch),
+                    () => this.jump(d),
+                    t,
                   ),
-              ),
+                ),
+            ),
           ),
       );
   }
@@ -2221,8 +2239,15 @@ export class WorkBoard {
             ),
           )
           .child(
-            source(this.tickets?.name ?? "Tickets", snapshot?.tickets, m?.ticketCalls).child(
-              caption((snapshot?.tickets?.assigned?.length ?? 0) + " tickets", t),
+            source(
+              this.tickets?.name ?? "Tickets",
+              snapshot?.tickets,
+              m?.ticketCalls,
+            ).child(
+              caption(
+                (snapshot?.tickets?.assigned?.length ?? 0) + " tickets",
+                t,
+              ),
             ),
           )
           .child(
@@ -2443,7 +2468,9 @@ export class WorkBoard {
     const view = v_flex()
       .id("work-board-root")
       .key_context("WorkBoard")
-      .on_action("work_detail_tab", (_e, cx) => this.act("detailTab", "tab", cx))
+      .on_action("work_detail_tab", (_e, cx) =>
+        this.act("detailTab", "tab", cx),
+      )
       .relative()
       .track_focus(this.focus)
       .on_mouse_down("left", () => {
