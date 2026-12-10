@@ -282,12 +282,14 @@ const caption = (value, t) =>
     .text_color(t.muted)
     .child(String(value ?? ""));
 // Aliases key on "owner/name" or the bare name, case ignored.
+let repoAliases = [];
 function repoName(pr) {
   const full = pr.repository?.nameWithOwner ?? "",
     short = full.split("/").at(-1);
   const names = [full, short].map((n) => n.toLowerCase());
-  const aliases = Object.entries(shared(CONFIG)?.github?.repoAliases ?? {});
-  return aliases.find(([k]) => names.includes(k.toLowerCase()))?.[1] ?? short;
+  return (
+    repoAliases.find(([k]) => names.includes(k.toLowerCase()))?.[1] ?? short
+  );
 }
 const SHORTCODES = {
   white_check_mark: "✅",
@@ -2386,6 +2388,7 @@ export class WorkBoard {
       snapshot = visibleSnapshot(),
       syncing = shared(LEASE)?.expires > Date.now();
     this.config = shared(CONFIG) ?? this.config;
+    repoAliases = Object.entries(this.config?.github?.repoAliases ?? {});
     this.login = snapshot?.github?.login;
     if (this.lastScope && this.lastScope !== snapshot?.scope) {
       this.detail = null;
