@@ -2,7 +2,12 @@ export function classifyAuthor(p) {
   const result = (column, ...reasons) => ({ column, reasons });
   if (p.state === "MERGED") return result("Done");
   if (p.state !== "OPEN") return result("Completed", p.state);
-  if (p.isDraft) return result("In progress");
+  const conflicted =
+    p.mergeable === "CONFLICTING" || p.mergeStateStatus === "DIRTY";
+  if (p.isDraft)
+    return conflicted
+      ? result("Needs me", "Merge conflicts")
+      : result("In progress");
   const requests = p.reviewRequests?.nodes ?? [];
   const opinions = p.latestOpinionatedReviews?.nodes ?? [];
   const asked = new Set(
@@ -47,8 +52,7 @@ export function classifyAuthor(p) {
     blockers.push(
       "Required CI failed: " + bad.map((c) => c.name ?? c.context).join(", "),
     );
-  if (p.mergeable === "CONFLICTING" || p.mergeStateStatus === "DIRTY")
-    blockers.push("Merge conflicts");
+  if (conflicted) blockers.push("Merge conflicts");
   if (p.mergeStateStatus === "BEHIND" && !p.isMergeQueueEnabled)
     blockers.push("Update branch required");
   const waiting = [];
@@ -527,9 +531,7 @@ export function prKeys(pr) {
 
 export function ticketOnlyColumn(issue) {
   if (!issue.assignee) return "Reported";
-  return issue.status?.statusCategory?.key === "new"
-    ? "To do"
-    : "In progress";
+  return issue.status?.statusCategory?.key === "new" ? "To do" : "In progress";
 }
 
 // My open PRs carry the first assigned ticket they name; tickets no open PR names stand alone.

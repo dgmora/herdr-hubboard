@@ -304,10 +304,7 @@ test("optional checks and merge readiness", () => {
   );
 });
 test("repo identity and forks", () => {
-  assert.equal(
-    githubRepository("github-work:acme/api.git"),
-    "acme/api",
-  );
+  assert.equal(githubRepository("github-work:acme/api.git"), "acme/api");
   const p = {
     headRepository: { nameWithOwner: "other/api" },
     headRefName: "topic",
@@ -529,4 +526,13 @@ test("a branch behind its base needs updating only without a merge queue", () =>
       "Update branch required",
     ),
   );
+});
+
+test("conflicted draft needs me", () => {
+  const draft = { ...pr, isDraft: true };
+  assert.equal(
+    classifyAuthor({ ...draft, mergeable: "CONFLICTING" }).column,
+    "Needs me",
+  );
+  assert.equal(classifyAuthor(draft).column, "In progress");
 });

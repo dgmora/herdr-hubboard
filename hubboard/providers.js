@@ -109,14 +109,7 @@ const page = (fields) =>
 async function gh(exec, config, query) {
   const result = await exec(
     "gh",
-    [
-      "api",
-      "graphql",
-      "--hostname",
-      "github.com",
-      "-f",
-      "query=" + query,
-    ],
+    ["api", "graphql", "--hostname", "github.com", "-f", "query=" + query],
     { cwd: config.cwd, timeout: 30000 },
   );
   if (result.code !== 0) {
@@ -575,7 +568,7 @@ export async function legacyWorktreePR(exec, demand) {
     "pr",
     "view",
     "--json",
-    "url,state,isDraft,reviewDecision,statusCheckRollup",
+    "url,state,isDraft,reviewDecision,statusCheckRollup,mergeable,mergeStateStatus",
   ];
   const options = { cwd: demand.cwd, on: demand.on, timeout: 10000 };
   const r = await exec("gh", args, options);
@@ -599,6 +592,8 @@ export async function legacyWorktreePR(exec, demand) {
     )
   )
     return { url: p.url, color: "red", status: "Failing checks" };
+  if (p.mergeable === "CONFLICTING" || p.mergeStateStatus === "DIRTY")
+    return { url: p.url, color: "red", status: "Merge conflicts" };
   if (p.isDraft) return { url: p.url, color: "gray", status: "Draft" };
   if (p.reviewDecision === "APPROVED")
     return { url: p.url, color: "green", status: "Approved" };
