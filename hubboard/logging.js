@@ -4,6 +4,7 @@ const WRITE_LOG =
 
 export function failureKind(error) {
   const s = String(error?.message ?? error ?? "");
+  if (s === "interrupted") return "interrupted";
   if (/rate limit|HTTP\s+429/i.test(s)) return "rate-limited";
   if (/unexpected github work identity|work identity unavailable/i.test(s))
     return "identity-mismatch";

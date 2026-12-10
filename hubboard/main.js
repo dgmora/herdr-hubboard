@@ -5,6 +5,8 @@ import { WorkSync, boardShown, showBoard } from "./sync.js";
 import { WorkBoard, nav } from "./board.js";
 import { BoardHelp } from "./help.js";
 
+const SLOW_RENDER_MS = 100;
+
 export default class Work extends View {
   init(_props, cx) {
     const layoutProps = props();
@@ -52,6 +54,12 @@ export default class Work extends View {
       throw e;
     }
   }
+  recordSlowRender(ms) {
+    const now = Date.now();
+    if (ms < SLOW_RENDER_MS || now - (this.lastSlowLog ?? 0) < 60_000) return;
+    this.lastSlowLog = now;
+    this.log?.record(this.role + " render slow ms=" + ms);
+  }
   render(cx) {
     try {
       if (this.role === "nav" || this.role === "sync") {
@@ -63,9 +71,11 @@ export default class Work extends View {
         }
       }
       let result;
-      if (this.role === "board" || this.role === "help")
+      if (this.role === "board" || this.role === "help") {
+        const started = Date.now();
         result = this.inner.render(cx);
-      else if (this.role === "nav") result = nav();
+        this.recordSlowRender(Date.now() - started);
+      } else if (this.role === "nav") result = nav();
       else result = div();
       this.lastRenderError = null;
       return result;

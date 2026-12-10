@@ -18,11 +18,7 @@ test("one log line per request, batched locally without secrets or payloads", as
     ["api", "graphql", "query=authored:search secret-query"],
     {},
   );
-  await request(
-    "twg",
-    ["jira", "workitem", "query", "secret-JQL"],
-    {},
-  );
+  await request("twg", ["jira", "workitem", "query", "secret-JQL"], {});
   await log.flush();
   assert.equal(writes.length, 1);
   const lines = writes[0].args.slice(4);
@@ -67,6 +63,7 @@ test("GraphQL failure with zero exit and failed spawn are visible", async () => 
     failureKind("Unexpected GitHub work identity"),
     "identity-mismatch",
   );
+  assert.equal(failureKind(new Error("interrupted")), "interrupted");
 });
 
 test("failed local log append does not interrupt work", async () => {
