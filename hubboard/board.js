@@ -946,12 +946,14 @@ export class WorkBoard {
       cx.notify();
       return true;
     }
+    const hadG = this.pendingG;
     this.pendingG = k === "g";
-    cx.notify();
+    if (this.pendingG || hadG) cx.notify();
     if (this.pendingG) return true;
     // Punctuation arrives with layout-specific modifiers; match it by the character it types.
     const action = KEY_ACTION.get(["/", ":", "?", "$"].includes(ch) ? ch : k);
     if (!action) return false;
+    cx.notify();
     this.act(action, k, cx);
     return true;
   }
