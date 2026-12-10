@@ -266,17 +266,18 @@ export function badgeFor(pr, viewer, teams = [], events = []) {
     };
   if (!a) return { color: "orange", status: "Open" };
   return {
-    color:
-      {
-        "Needs me": "orange",
-        "Ready to merge": "green",
-        "In progress": "gray",
-        "To review": "orange",
-        "To re-review": "orange",
-        Reviewed: "green",
-        "Blocked / unknown": "gray",
-        Unknown: "gray",
-      }[a.column] ?? "orange",
+    color: a.reasons.includes("Merge conflicts")
+      ? "red"
+      : ({
+          "Needs me": "orange",
+          "Ready to merge": "green",
+          "In progress": "gray",
+          "To review": "orange",
+          "To re-review": "orange",
+          Reviewed: "green",
+          "Blocked / unknown": "gray",
+          Unknown: "gray",
+        }[a.column] ?? "orange"),
     status: a.reasons.join(" · "),
   };
 }

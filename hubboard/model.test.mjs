@@ -536,3 +536,11 @@ test("conflicted draft needs me", () => {
   );
   assert.equal(classifyAuthor(draft).column, "In progress");
 });
+
+test("merge conflicts badge red, even on a draft", () => {
+  const conflicted = { ...pr, isDraft: true, mergeable: "CONFLICTING" };
+  assert.deepEqual(badgeFor(conflicted, pr.author.login), {
+    color: "red",
+    status: "Merge conflicts",
+  });
+});
