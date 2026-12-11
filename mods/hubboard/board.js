@@ -724,6 +724,8 @@ export class WorkBoard {
       } else if (this.query) this.cue(cx);
     });
     this.heights = new Map();
+    this.measured = { sections: new Map(), columns: new Map() };
+    this.cardColumns = new Map();
     this.cardViews = new Map();
     this.boardId = nextBoard++;
     boards.set(this.boardId, this);
@@ -878,9 +880,40 @@ export class WorkBoard {
       (g, i) => g.some((c) => c.id === id) || this.groupMore?.[i] === id,
     );
     if (gi < 0) return;
-    this.mainScroll.scroll_to_item(
-      [...new Set(this.groupSections)].indexOf(this.groupSections[gi]),
+    const span = this.cardY(id, this.groupSections[gi]);
+    if (!span) return;
+    const s = this.mainScroll,
+      view = s.viewport_size().height,
+      off = s.offset().y;
+    const [top, bottom] = span;
+    if (top >= off && bottom <= off + view) return;
+    this.mainAnchor = Math.max(
+      0,
+      top < off || bottom - top > view ? top - 12 : bottom + 12 - view,
     );
+    s.scroll_to_item(0);
+  }
+  // ponytail: assumes a section's columns sit on one line; a wrapped row scrolls to the wrong height.
+  cardY(id, section) {
+    const z = settings().zoom ?? 1,
+      m = this.measured,
+      titles = [...new Set(this.groupSections)];
+    const at = this.cardColumns.get(id);
+    if (!at || !m.heading || !m.header) return null;
+    const h = (px) => (px ?? 0) / z;
+    let y = 12;
+    for (const title of titles.slice(0, titles.indexOf(section)))
+      y += h(m.sections.get(title)) + 18;
+    const sectionTop = y;
+    y += 12 + h(m.heading) + 10;
+    if (at.under) y += h(m.columns.get(at.under)) + 8;
+    y += 8 + h(m.header) + 8;
+    const col = at.items,
+      row = col.findIndex((i) => i.id === id);
+    for (const item of col.slice(0, row))
+      y += h(this.heights.get(item.id)) + CARD_GAP;
+    const bottom = y + h(this.heights.get(id));
+    return [row === 0 && !at.under ? sectionTop : y, bottom];
   }
   jumpSection(delta, cx) {
     const groups = this.groups ?? [],
@@ -1723,6 +1756,7 @@ export class WorkBoard {
     );
 
     const heading = h_flex()
+      .on_size_change((size) => (this.measured.heading = size.height))
       .items_center()
       .gap(10)
       .pb(8)
@@ -1759,6 +1793,7 @@ export class WorkBoard {
       .gap(8)
       .children(columnViews);
     return v_flex()
+      .on_size_change((size) => this.measured.sections.set(title, size.height))
       .gap(10)
       .flex_none()
       .p(12)
@@ -1811,8 +1846,15 @@ export class WorkBoard {
   }
   column(section, col, items, t, demands, allPRs, cx) {
     this.renderStep("column:" + col);
+    const under = STACKED_UNDER[col];
+    for (const item of items)
+      this.cardColumns.set(item.id, {
+        items,
+        under: under && section + "/" + under,
+      });
     const color = tone(t, col);
     const header = h_flex()
+      .on_size_change((size) => (this.measured.header = size.height))
       .gap(7)
       .items_center()
       .px(2)
@@ -1901,6 +1943,9 @@ export class WorkBoard {
             )
           : null;
     return v_flex()
+      .on_size_change((size) =>
+        this.measured.columns.set(section + "/" + col, size.height),
+      )
       .flex_1()
       .min_w(240)
       .max_w(420)
@@ -2731,6 +2776,7 @@ export class WorkBoard {
     this.groupSections = [];
     this.groupMore = [];
     this.groupStacked = [];
+    this.cardColumns.clear();
     this.labels = hintLabels(this.targetCount ?? 0);
     this.cardInputs = new Map();
     this.targets = [];
@@ -2759,7 +2805,16 @@ export class WorkBoard {
       .gap(18)
       .p(12)
       .overflow_y_scroll()
-      .track_scroll(this.mainScroll);
+      .track_scroll(this.mainScroll)
+      .relative()
+      .child(
+        div()
+          .absolute()
+          .left(0)
+          .w(1)
+          .top(this.mainAnchor ?? 0)
+          .h(this.mainScroll.viewport_size().height),
+      );
     const attention = attentionCount(snapshot);
     if (this.actionOnly && !attention)
       main.child(
