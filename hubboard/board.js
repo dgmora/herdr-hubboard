@@ -379,18 +379,16 @@ function highlight(text, query, current, t) {
           if (runs.at(-1)?.on === on) runs.at(-1).text += ch;
           else runs.push({ text: ch, on });
         });
-        return h_flex()
-          .mr(4)
-          .children(
-            runs.map((r) =>
-              div()
-                .whitespace_nowrap()
-                .when(r.on, (e) =>
-                  e.font_bold().rounded(2).bg(fill).text_color(t.foreground),
-                )
-                .child(r.text),
-            ),
-          );
+        if (start + word.length < text.length)
+          runs.push({ text: " ", on: false });
+        return h_flex().children(
+          runs.map((r) =>
+            div()
+              .whitespace_nowrap()
+              .when(r.on, (e) => e.rounded(2).bg(fill).text_color(t.foreground))
+              .child(r.text),
+          ),
+        );
       }),
     );
 }
