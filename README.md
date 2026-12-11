@@ -154,6 +154,28 @@ press `y`, to copy it.
 
 `layout` on the `board` block picks the starting layout. `"sections"` (the default) shows _My work_ and _PRs I'm reviewing_ separately. `"merged"` shows one board: PRs to review or re-review join _Needs me_, ignored ones sit under _Waiting_, and the rest of the review columns are hidden. The _Merged_ button or `m` switches layouts on the board.
 
+`commands` on the `board` block adds your own `:` commands. They run on the selected PR, or the PR whose
+panel is open, in a new terminal started in the PR's linked workspace:
+
+```json
+"commands": {
+  "review": {
+    "argv": ["claude", "/my-review {url} \"{args}\""],
+    "withArgs": "do max {args} rounds of review.",
+    "place": "right",
+    "focus": false,
+    "help": "Review this PR"
+  }
+}
+```
+
+- `argv` is the program and its arguments, filled in with `{url}`, `{repo}`, `{number}`, `{branch}`, `{title}` and `{args}`. It runs directly, not through a shell, so PR text can't inject commands.
+- `{args}` is what follows the command name (`:review 3`). If `withArgs` is set, `{args}` becomes `withArgs` filled in with those words, or stays empty when none are given.
+- `place` is `"right"` (the default), `"down"` or `"tab"`.
+- `focus: false` keeps the board shown and the keyboard where it was.
+
+A built-in command with the same name takes precedence.
+
 ### Configuration (`sync` props)
 
 | Prop                      | Required    | Meaning                                                                                                                                                    |

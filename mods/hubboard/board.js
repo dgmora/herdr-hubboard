@@ -35,6 +35,7 @@ import {
   workCards,
   openCommand,
   bindingLabel,
+  fillArgv,
 } from "./model.js";
 import { ticketSystem } from "./tickets.js";
 import {
@@ -595,7 +596,16 @@ export class WorkBoard {
     this.refresh(cx);
   }
   completions() {
-    return fuzzyFilter(this.compBase ?? "", COMMAND_NAMES);
+    return fuzzyFilter(this.compBase ?? "", [
+      ...COMMAND_NAMES,
+      ...Object.keys(this.customCommands),
+    ]);
+  }
+  get customCommands() {
+    return this.config?.commands ?? {};
+  }
+  commandHelp(name) {
+    return COMMAND_HELP.get(name) ?? this.customCommands[name]?.help;
   }
   // Tab / Shift-Tab cycle like Neovim's wildmenu, wrapping back to the typed text.
   complete(step, cx) {
@@ -613,9 +623,35 @@ export class WorkBoard {
         (n) => n.toLowerCase() === command.toLowerCase(),
       ),
       action = COMMAND_ACTION.get(name);
+    const [word, ...rest] = command.split(/\s+/);
+    const custom = Object.hasOwn(this.customCommands, word)
+      ? this.customCommands[word]
+      : null;
     if (action) this.act(action, name, cx);
+    else if (custom) this.runCustom(custom, rest.join(" "));
     else if (command) this.message = "Not an editor command: " + command;
     this.refresh(cx);
+  }
+  runCustom(spec, args) {
+    const item = this.current();
+    if (item?.kind !== "pr") {
+      this.message = "Select a PR first";
+      return;
+    }
+    const link = linkMatches(item, workspaceDemands())[0];
+    if (!link?.cwd) {
+      this.message =
+        "No space open for " + item.data.headRepository?.nameWithOwner;
+      return;
+    }
+    const back = panes().find((p) => p.focused)?.pane;
+    run("terminal.open", {
+      argv: fillArgv(spec, item.data, args),
+      folder: link.cwd,
+      place: spec.place ?? "right",
+    });
+    if (spec.focus !== false) showBoard(false);
+    else if (back) run("pane.focus", { pane: back });
   }
   openAgent() {
     const agent = agents().find((a) => a.address === shared(AGENT_PICK));
@@ -1128,7 +1164,11 @@ export class WorkBoard {
                   ),
                 ),
             )
-            .child(div().text_color(t.dim).child(COMMAND_HELP.get(name))),
+            .child(
+              div()
+                .text_color(t.dim)
+                .child(this.commandHelp(name) ?? ""),
+            ),
         ),
       );
   }

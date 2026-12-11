@@ -18,7 +18,26 @@ import {
   badgeFor,
   workCards,
   ticketOnlyColumn,
+  fillArgv,
 } from "./model.js";
+
+test("fillArgv fills PR fields and expands withArgs only when args are given", () => {
+  const spec = {
+    argv: ["claude", '/review {repo}#{number} "{args}"'],
+    withArgs: "do max {args} rounds on {branch}.",
+  };
+  const pr = {
+    number: 7,
+    headRepository: { nameWithOwner: "o/r" },
+    headRefName: "b",
+  };
+  assert.deepEqual(fillArgv(spec, pr, "3"), [
+    "claude",
+    '/review o/r#7 "do max 3 rounds on b."',
+  ]);
+  assert.deepEqual(fillArgv(spec, pr), ["claude", '/review o/r#7 ""']);
+  assert.deepEqual(fillArgv({ argv: ["{nope}"] }, pr), ["{nope}"]);
+});
 
 test("workCards pairs my open PRs with assigned tickets and keeps the rest alone", () => {
   const a = { key: "AB-1" },

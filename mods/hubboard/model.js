@@ -585,3 +585,18 @@ export function bindingLabel(keys, action) {
     .find((b) => b.action === action)
     ?.keys.replace(/(^|-)(\w)/g, (_m, sep, c) => sep + c.toUpperCase());
 }
+
+export function fillArgv(spec, pr, args = "") {
+  const values = {
+    url: pr.url ?? "",
+    repo: pr.headRepository?.nameWithOwner ?? "",
+    number: String(pr.number ?? ""),
+    branch: pr.headRefName ?? "",
+    title: pr.title ?? "",
+    args,
+  };
+  const fill = (s) =>
+    s.replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
+  if (args && spec.withArgs) values.args = fill(spec.withArgs);
+  return spec.argv.map(fill);
+}
