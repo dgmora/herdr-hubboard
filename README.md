@@ -241,8 +241,9 @@ branch or title):
 - **Draft**: any of them is an open draft. The ticket goes to _In progress_.
 - **Ready**: they are open, none is a draft and one isn't approved yet. The
   ticket goes to review.
-- **Approved**: every open one is approved or in the merge queue. The ticket
-  goes to _Ready to deploy_, if your workflow has it.
+- **Approved**: every open one is approved, in the merge queue, or in a
+  repository that requires no review. The ticket goes to _Ready to deploy_, if
+  your workflow has it.
 - **Merged**: none is open and at least one is merged. The ticket goes to done.
 
 PRs closed without merging don't count. A PR that names two tickets counts for
@@ -256,7 +257,7 @@ you that aren't done move; unassigned tickets you reported and your epics'
 children assigned to others don't.
 
 The board picks the move by name from the moves Jira allows from the ticket's
-current status. It ignores case and matches part of the name. By default:
+current status. It ignores case and matches whole words in the name, so `done` matches Done ✔️ but not Abandoned. By default:
 
 | Target     | Matches    | Examples                    |
 | ---------- | ---------- | --------------------------- |

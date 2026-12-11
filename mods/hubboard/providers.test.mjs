@@ -458,3 +458,20 @@ test("withRetries retries timeouts and network errors up to three times", async 
     [1, 1],
   );
 });
+
+test("jiraTransitions reads the status category as a name, a key or an object", async () => {
+  const { jiraTransitions } = await import("./providers.js");
+  const transitions = [
+    { id: "1", toName: "Done", category: "Done" },
+    { id: "2", toName: "Closed", category: "done" },
+    { id: "3", toName: "Review", category: { key: "indeterminate" } },
+  ];
+  const exec = async () => ({
+    code: 0,
+    stdout: JSON.stringify({ data: { transitions } }),
+  });
+  assert.deepEqual(
+    (await jiraTransitions(exec, "site", "ENG-1")).map((t) => t.category),
+    ["done", "done", "indeterminate"],
+  );
+});

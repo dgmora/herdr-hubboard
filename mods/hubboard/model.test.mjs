@@ -615,6 +615,7 @@ const authored = (title, state, isDraft = false, login = "me", extra = {}) => ({
   isDraft,
   author: { login },
   updatedAt: "2026-12-11T10:00:00Z",
+  reviewDecision: "REVIEW_REQUIRED",
   ...extra,
 });
 
@@ -628,6 +629,7 @@ test("ticketTargets follows the least advanced of my PRs naming a ticket", () =>
       authored("SHOP-2 b", "MERGED"),
       authored("SHOP-3", "OPEN", false, "me", { reviewDecision: "APPROVED" }),
       authored("SHOP-4", "OPEN", false, "me", { mergeQueueEntry: { id: 1 } }),
+      authored("SHOP-8", "OPEN", false, "me", { reviewDecision: null }),
       authored("SHOP-5 SHOP-6", "MERGED"),
       authored("SHOP-6 b", "CLOSED"),
       authored("SHOP-7", "OPEN", false, "someone"),
@@ -643,6 +645,7 @@ test("ticketTargets follows the least advanced of my PRs naming a ticket", () =>
       "SHOP-4": "approved",
       "SHOP-5": "merged",
       "SHOP-6": "merged",
+      "SHOP-8": "approved",
     },
   );
   assert.equal(targets["SHOP-1"].changedAt, "2026-12-11T12:00:00Z");
@@ -807,11 +810,23 @@ test("syncTickets stops when another window takes the lease", async () => {
   assert.deepEqual(jira.calls, []);
 });
 
+test("pickTransition matches whole words only", () => {
+  const t = (name) => ({ id: name, name });
+  assert.equal(
+    pickTransition([t("Abandoned"), t("Done")], ["done"]).name,
+    "Done",
+  );
+  assert.equal(
+    pickTransition([t("Deployed"), t("Ready to Deploy 🚀")], ["deploy"]).name,
+    "Ready to Deploy 🚀",
+  );
+});
+
 test("pickTransition falls through to the next pattern when one is ambiguous", () => {
   const t = (name) => ({ id: name, name });
   assert.equal(
     pickTransition(
-      [t("Ready to Deploy"), t("Deployed"), t("Done")],
+      [t("Ready to Deploy"), t("Deploy now"), t("Done")],
       ["deploy", "done"],
     ).name,
     "Done",

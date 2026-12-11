@@ -519,9 +519,11 @@ export async function jiraBulk(exec, site, keys, fields = "status,summary") {
   return issues;
 }
 const CATEGORY = {
-  "To Do": "new",
-  "In Progress": "indeterminate",
-  Done: "done",
+  "to do": "new",
+  new: "new",
+  "in progress": "indeterminate",
+  indeterminate: "indeterminate",
+  done: "done",
 };
 
 function twgError(message, kind) {
@@ -545,7 +547,7 @@ export async function jiraTransitions(exec, site, key) {
   return list.map((t) => ({
     id: t.id,
     name: t.toName,
-    category: CATEGORY[t.category],
+    category: CATEGORY[String(t.category?.key ?? t.category).toLowerCase()],
   }));
 }
 

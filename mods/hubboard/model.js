@@ -633,7 +633,10 @@ function prStage(p) {
   if (p.state === "MERGED") return "merged";
   if (p.state !== "OPEN") return null;
   if (p.isDraft) return "draft";
-  return p.reviewDecision === "APPROVED" || p.mergeQueueEntry
+  // GitHub reports no decision when the repository requires no review.
+  return !p.reviewDecision ||
+    p.reviewDecision === "APPROVED" ||
+    p.mergeQueueEntry
     ? "approved"
     : "ready";
 }
@@ -667,9 +670,10 @@ export function syncPatterns(sync, key) {
 }
 
 const matches = (name, pattern) =>
-  String(name ?? "")
-    .toLowerCase()
-    .includes(pattern.toLowerCase());
+  new RegExp(
+    "(^|\\W)" + pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|\\W)",
+    "i",
+  ).test(String(name ?? ""));
 
 export const inStatus = (name, patterns) =>
   patterns.some((p) => matches(name, p));
@@ -705,7 +709,6 @@ function movedTo(tickets, key, to) {
   };
 }
 
-// Moves each ticket assigned to me to where its PRs stand, and returns the tickets as they now stand.
 // Jira writes offsets as +0100, which not every Date.parse accepts.
 const jiraTime = (s) =>
   Date.parse(String(s).replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
