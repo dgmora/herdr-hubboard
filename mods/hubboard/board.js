@@ -255,6 +255,8 @@ function workspacesIcon(t, space, bg) {
 
 const recentDays = () => shared(CONFIG)?.github?.recentDays ?? 14;
 
+const WHICH_KEY_DELAY_MS = 300;
+
 // One retained view per card, so moving the selection redraws two cards instead of the whole board.
 // Props hold plain data, so a card finds its board through this registry.
 const boards = new Map();
@@ -667,8 +669,18 @@ export class WorkBoard {
     }
     const hadG = this.pendingG;
     this.pendingG = k === "g";
-    if (this.pendingG || hadG) this.refresh(cx);
-    if (this.pendingG) return true;
+    if (hadG) this.refresh(cx);
+    if (this.pendingG) {
+      this.whichKeyShown = false;
+      const press = (this.gPress = (this.gPress ?? 0) + 1);
+      cx.timer.after(WHICH_KEY_DELAY_MS, (cx) => {
+        if (this.pendingG && this.gPress === press) {
+          this.whichKeyShown = true;
+          this.refresh(cx);
+        }
+      });
+      return true;
+    }
     // Punctuation arrives with layout-specific modifiers; match it by the character it types.
     const action = KEY_ACTION.get(["/", ":", "?", "$"].includes(ch) ? ch : k);
     if (!action) return false;
@@ -2707,7 +2719,9 @@ export class WorkBoard {
       )
       .when(Boolean(this.statusLine(t)), (e) => e.child(this.statusLine(t)))
       .when(this.cmd === ":", (e) => e.child(this.commandLine(t)))
-      .when(this.pendingG, (e) => e.child(this.whichKey("g", t)));
+      .when(this.pendingG && this.whichKeyShown, (e) =>
+        e.child(this.whichKey("g", t)),
+      );
     this.targetCount = this.targets.length;
     this.renderedCards = this.cardInputs;
     // A render nobody asked the cards to follow (new data, theme) reaches them on the next tick.
