@@ -1717,7 +1717,9 @@ export class WorkBoard {
     );
     this.groupSections.push(...groups.map(() => title));
     this.groupStacked.push(
-      ...groups.map((g, i) => STACKED_UNDER[g.col] === groups[i - 1]?.col),
+      ...groups.map(
+        (g, i) => i > 0 && STACKED_UNDER[g.col] === groups[i - 1].col,
+      ),
     );
 
     const heading = h_flex()
