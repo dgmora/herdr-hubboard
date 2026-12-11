@@ -101,6 +101,10 @@ theme and with any layout that includes these blocks.
 Set `"demo": true` on the `sync` block to fill the board with made-up data
 instead of calling any CLI, to try the board or take screenshots.
 
+### Board props
+
+`searchHighlight` on the `board` block names the theme color that marks search matches, such as `"ansi13"` or `"accent"`. It defaults to `ansi11`.
+
 ### Configuration (`sync` props)
 
 | Prop                   | Required    | Meaning                                                                                                                                           |

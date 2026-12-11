@@ -353,6 +353,7 @@ function cardText(item) {
       ];
 }
 // Words wrap like plain text; matched runs inside a word get the fill.
+let searchTone = "ansi11";
 function highlight(text, query, current, t) {
   const lower = text.toLowerCase();
   if (!query || !lower.includes(query)) return text;
@@ -363,7 +364,7 @@ function highlight(text, query, current, t) {
     at = lower.indexOf(query, at + 1)
   )
     for (let i = 0; i < query.length; i++) marked.add(at + i);
-  const fill = mix(cardBg(t), t.ansi11, current ? 0.75 : 0.4);
+  const fill = mix(cardBg(t), t[searchTone] ?? t.ansi11, current ? 0.75 : 0.4);
   let offset = 0;
   return h_flex()
     .flex_wrap()
@@ -630,6 +631,7 @@ class CardView extends View {
 export class WorkBoard {
   init(config, cx) {
     this.config = config;
+    searchTone = config?.searchHighlight ?? searchTone;
     this.section = "All";
     this.actionOnly = false;
     this.showReviewed = false;
@@ -1260,11 +1262,14 @@ export class WorkBoard {
         e
           .child(
             div()
-              .flex_1()
-              .text_color(t.foreground)
+              .text_color(t.dim)
               .child("/" + this.query),
           )
-          .child(caption("[" + (at + 1) + "/" + hits.length + "]", t)),
+          .child(
+            div()
+              .ml(12)
+              .child(caption("[" + (at + 1) + "/" + hits.length + "]", t)),
+          ),
       );
   }
   whichKey(prefix, t) {
