@@ -2532,7 +2532,7 @@ export class WorkBoard {
     cx.notify();
   }
   renderStep(phase) {
-    if (this.trail) Object.assign(this.trail, { phase, at: Date.now() });
+    this.trail?.steps.push({ phase, at: Date.now() });
   }
   render(cx) {
     const t = theme(),

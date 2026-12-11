@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { exec, appHome, checking, props, nextCommand } from "herdr";
-import { createLogger, failureKind } from "./logging.js";
+import { createLogger, failureKind, renderSteps } from "./logging.js";
 import { WorkSync, boardShown, showBoard } from "./sync.js";
 import { WorkBoard, nav } from "./board.js";
 import { BoardHelp } from "./help.js";
@@ -55,23 +55,33 @@ export default class Work extends View {
       throw e;
     }
   }
-  recordSlowRender(ms) {
-    const now = Date.now();
+  recordSlowRender(trail, end) {
+    const now = Date.now(),
+      ms = end - trail.started;
     if (ms < SLOW_RENDER_MS || now - (this.lastSlowLog ?? 0) < 60_000) return;
     this.lastSlowLog = now;
-    this.log?.record(this.role + " render slow ms=" + ms);
+    this.log?.record(
+      this.role +
+        " render slow ms=" +
+        ms +
+        " steps=" +
+        renderSteps(trail.started, trail.steps, end),
+    );
   }
   // The host's interrupt skips catch blocks, so a render left unfinished is reported afterwards.
   reportInterruptedRender() {
     const trail = this.inner?.trail;
     if (!trail) return;
     this.inner.trail = null;
+    const last = trail.steps.at(-1);
     this.log?.record(
       this.role +
         " render interrupted phase=" +
-        trail.phase +
+        (last?.phase ?? "start") +
         " reached_after_ms=" +
-        (trail.at - trail.started),
+        ((last?.at ?? trail.started) - trail.started) +
+        " steps=" +
+        renderSteps(trail.started, trail.steps, last?.at ?? trail.started),
     );
   }
   render(cx) {
@@ -88,10 +98,11 @@ export default class Work extends View {
       if (this.role === "board" || this.role === "help") {
         this.reportInterruptedRender();
         const started = Date.now();
-        this.inner.trail = { started, phase: "start", at: started };
+        const trail = { started, steps: [] };
+        this.inner.trail = trail;
         result = this.inner.render(cx);
         this.inner.trail = null;
-        this.recordSlowRender(Date.now() - started);
+        this.recordSlowRender(trail, Date.now());
       } else if (this.role === "nav") result = nav();
       else result = div();
       this.lastRenderError = null;

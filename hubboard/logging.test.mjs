@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLogger, operationFor, failureKind } from "./logging.js";
+import {
+  createLogger,
+  operationFor,
+  failureKind,
+  renderSteps,
+} from "./logging.js";
 
 test("one log line per request, batched locally without secrets or payloads", async () => {
   const writes = [];
@@ -77,4 +82,18 @@ test("failed local log append does not interrupt work", async () => {
   await log.flush();
   await log.flush();
   assert.equal(attempts, 2);
+});
+
+test("render steps add up per step, folding columns together", () => {
+  const steps = [
+    { phase: "cards", at: 102 },
+    { phase: "groups", at: 110 },
+    { phase: "column:To do", at: 111 },
+    { phase: "column:Done", at: 131 },
+    { phase: "detail", at: 150 },
+  ];
+  assert.equal(
+    renderSteps(100, steps, 155),
+    "start:2 cards:8 groups:1 columns:39 detail:5",
+  );
 });

@@ -2,6 +2,20 @@
 const WRITE_LOG =
   'umask 077\ndir=$1\nshift\nmkdir -p "$dir" || exit 1\nlog="$dir/mods.log"\nif [ -f "$log" ] && [ "$(wc -c < "$log")" -ge 1048576 ]; then\n  mv -f "$log" "$log.1" || exit 1\nfi\nprintf \'%s\\n\' "$@" >> "$log"';
 
+// Milliseconds spent in each render step, with every column folded into "columns".
+export function renderSteps(started, steps, end) {
+  const spent = new Map();
+  steps.forEach(({ phase, at }, i) => {
+    const name = phase.startsWith("column:") ? "columns" : phase;
+    const next = steps[i + 1]?.at ?? end;
+    spent.set(name, (spent.get(name) ?? 0) + next - at);
+  });
+  const first = steps[0]?.at ?? end;
+  return [["start", first - started], ...spent]
+    .map(([name, ms]) => name + ":" + ms)
+    .join(" ");
+}
+
 export function failureKind(error) {
   const s = String(error?.message ?? error ?? "");
   if (s === "interrupted") return "interrupted";
