@@ -1680,7 +1680,7 @@ export class WorkBoard {
     );
   }
   column(section, col, items, t, demands, allPRs, cx) {
-    this.mark("column:" + col);
+    this.renderStep("column:" + col);
     const color = tone(t, col);
     const header = h_flex()
       .gap(7)
@@ -2531,7 +2531,7 @@ export class WorkBoard {
       );
     cx.notify();
   }
-  mark(phase) {
+  renderStep(phase) {
     if (this.trail) Object.assign(this.trail, { phase, at: Date.now() });
   }
   render(cx) {
@@ -2547,7 +2547,7 @@ export class WorkBoard {
     }
     this.lastScope = snapshot?.scope;
     const demands = shared(DEMANDS) ?? [];
-    this.mark("cards");
+    this.renderStep("cards");
     const cards = boardCards(snapshot);
     const allPRs = [...cards.mine, ...cards.reviews];
     this.groups = [];
@@ -2572,7 +2572,7 @@ export class WorkBoard {
           (!this.actionOnly || ATTENTION.reviews.includes(i.data.column)) &&
           (this.showReviewed || i.data.column !== "Reviewed"),
       );
-    this.mark("groups");
+    this.renderStep("groups");
     const columns = div().flex_1().h_full().min_w(0).min_h(0);
     const main = v_flex()
       .id("work-board-main-scroll")
@@ -2621,11 +2621,11 @@ export class WorkBoard {
         ),
       );
     this.focusRevealed();
-    this.mark("detail");
+    this.renderStep("detail");
     const detail = this.tickets
       ? this.detailsPanel(t, snapshot, demands, allPRs, cx)
       : null;
-    this.mark("view");
+    this.renderStep("view");
     const view = v_flex()
       .id("work-board-root")
       .key_context("WorkBoard")
