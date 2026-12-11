@@ -56,6 +56,8 @@ export const SEEN = "work.seen.v1";
 export const IGNORED = "work.ignored.v1";
 export const SEEN_EVENTS = "work.seenEvents.v1";
 const MINUTE = 60000;
+const rateLimited = (record) =>
+  !!record?.error?.toLowerCase().includes("rate limit");
 let failedAt = 0;
 // Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
 const LEASE_MS = 90000;
@@ -284,11 +286,16 @@ export class WorkSync {
     const onBlur = !w.active && this.lastActive;
     this.lastActive = w.active;
     const wait = onBlur ? this.onLeave : this.every;
-    const ghDue = refreshDue(current.github, now, wait, manual);
     const tickets = ticketSystem(this.config);
     const syncing = !!tickets && !!this.config.tickets.sync;
-    const ticketsDue =
+    const ghOwn = refreshDue(current.github, now, wait, manual);
+    const ticketsOwn =
       !!tickets && refreshDue(current.tickets, now, wait, manual);
+    // Moves need both fetched in one round, so with sync on they refresh together.
+    const together = syncing && (ghOwn || ticketsOwn);
+    const ghDue = ghOwn || (together && !rateLimited(current.github));
+    const ticketsDue =
+      ticketsOwn || (together && !rateLimited(current.tickets));
     const linksDue = workspaceRefreshDue(current, demands, now, this.every);
     const lease = shared(LEASE);
     if (activeRun === this.owner && lease?.owner === this.owner) {
@@ -399,9 +406,8 @@ export class WorkSync {
         await Promise.all([ghTask(), ticketsTask()]);
         if (
           syncing &&
-          (ghDue || ticketsDue) &&
-          snapshot.github.lastSuccess &&
-          snapshot.tickets.lastSuccess &&
+          ghDue &&
+          ticketsDue &&
           snapshot.github.login &&
           !snapshot.github.error &&
           !snapshot.tickets.error

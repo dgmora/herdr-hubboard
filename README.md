@@ -265,8 +265,8 @@ wins. A ticket already in a matching status, or with no single matching move,
 stays put. A move that fails or finds no match is tried again on the next sync. A move
 whose Jira screen needs fields, such as a resolution, logs `needs-fields` and
 fails on every sync until you move the ticket by hand or turn that move off.
-Skips and failures go to the log. Moves are decided after every GitHub or ticket
-refresh, using the latest PRs and tickets the board has.
+Skips and failures go to the log. With sync on, GitHub and tickets refresh together,
+and moves happen only in a round where both fetches succeeded.
 
 Pass an object instead of `true` to change the patterns, globally or per
 project key. Each value is a pattern or a list of them; an empty list turns
