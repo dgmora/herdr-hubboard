@@ -155,7 +155,8 @@ press `y`, to copy it.
 `layout` on the `board` block picks the starting layout. `"sections"` (the default) shows _My work_ and _PRs I'm reviewing_ separately. `"merged"` shows one board: PRs to review or re-review join _Needs me_, ignored ones sit under _Waiting_, and the rest of the review columns are hidden. The _Merged_ button or `m` switches layouts on the board.
 
 `commands` on the `board` block adds your own `:` commands. They run on the selected PR, or the PR whose
-panel is open, in a new terminal started in the PR's linked workspace:
+panel is open, in a new terminal started in the PR's linked workspace. Without one, they make it the way
+`gs` does, checking out the PR's branch so it tracks the remote, and run in the new space instead:
 
 ```json
 "commands": {

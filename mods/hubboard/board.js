@@ -628,25 +628,22 @@ export class WorkBoard {
       ? this.customCommands[word]
       : null;
     if (action) this.act(action, name, cx);
-    else if (custom) this.runCustom(custom, rest.join(" "));
+    else if (custom) this.runCustom(custom, rest.join(" "), cx);
     else if (command) this.message = "Not an editor command: " + command;
     this.refresh(cx);
   }
-  runCustom(spec, args) {
+  runCustom(spec, args, cx) {
     const item = this.current();
     if (item?.kind !== "pr") {
       this.message = "Select a PR first";
       return;
     }
+    const argv = fillArgv(spec, item.data, args);
     const link = linkMatches(item, workspaceDemands())[0];
-    if (!link?.cwd) {
-      this.message =
-        "No space open for " + item.data.headRepository?.nameWithOwner;
-      return;
-    }
+    if (!link?.cwd) return this.newSpace(item, cx, argv);
     const back = panes().find((p) => p.focused)?.pane;
     run("terminal.open", {
-      argv: fillArgv(spec, item.data, args),
+      argv,
       folder: link.cwd,
       place: spec.place ?? "right",
     });
@@ -1173,7 +1170,7 @@ export class WorkBoard {
       );
   }
 
-  async newSpace(item, cx) {
+  async newSpace(item, cx, argv) {
     const pr = item.kind === "pr" ? item.data : null;
     const repo = pr?.headRepository?.nameWithOwner;
     const home = pr
@@ -1197,19 +1194,27 @@ export class WorkBoard {
     }
     const branch = pr?.headRefName;
     // The worktree dialog branches off HEAD when the branch is not local.
-    if (branch)
-      await exec("git", ["fetch", "origin", `${branch}:${branch}`], {
-        cwd: home.cwd,
-        on: home.on,
-        timeout: 60000,
-      }).catch(() => {});
+    if (branch) {
+      const git = (args, timeout = 10000) =>
+        exec("git", args, { cwd: home.cwd, on: home.on, timeout }).catch(
+          () => {},
+        );
+      await git(["fetch", "origin", `${branch}:${branch}`], 60000);
+      await git(["branch", "--set-upstream-to", `origin/${branch}`, branch]);
+    }
     showBoard(false);
     openOverlay({
       mod: "worktree",
       kind: "dialog",
       width: 460,
       height: 280,
-      props: { space: home.space, folder: home.cwd, action: "new", branch },
+      props: {
+        space: home.space,
+        folder: home.cwd,
+        action: "new",
+        branch,
+        argv,
+      },
     });
   }
   jump(d) {
