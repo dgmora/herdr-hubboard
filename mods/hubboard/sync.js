@@ -97,13 +97,7 @@ export function boardCards(snapshot) {
           mine.push({ ...p, ...classifyAuthor(p), events: [] });
         continue;
       }
-      const events = unseenEvents(
-        p,
-        login,
-        teams,
-        seen[p.id],
-        dismissed[p.id],
-      );
+      const events = unseenEvents(p, login, teams, seen[p.id], dismissed[p.id]);
       if (author) {
         const c = classifyAuthor(p);
         mine.push({
@@ -333,9 +327,7 @@ export class WorkSync {
         for (const key of Object.keys(snapshot.workspacePrs))
           if (!keep.has(key)) delete snapshot.workspacePrs[key];
         const ticketKeys = new Set(
-          tickets
-            ? demands.map((d) => d.ticket).filter(Boolean)
-            : [],
+          tickets ? demands.map((d) => d.ticket).filter(Boolean) : [],
         );
         for (const key of Object.keys(snapshot.workspaceTickets))
           if (!ticketKeys.has(key)) delete snapshot.workspaceTickets[key];

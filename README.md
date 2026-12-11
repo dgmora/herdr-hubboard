@@ -26,7 +26,7 @@ a ticket system grouped by workflow status, next to your Herdr workspaces.
 
 ## Install
 
-Copy (or symlink) the `hubboard/` folder to `~/.config/herdr-app/mods/hubboard`,
+Copy (or symlink) the `mods/hubboard/` folder to `~/.config/herdr-app/mods/hubboard`,
 then check it:
 
 ```sh
@@ -122,7 +122,7 @@ Ticket keys are read from branch names, for example `feature/ENG-123/title`.
 
 ### Ticket systems
 
-Ticket systems are adapters in `hubboard/tickets.js`. An adapter reports its
+Ticket systems are adapters in `mods/hubboard/tickets.js`. An adapter reports its
 `name`, fetches your open tickets (`assigned`), looks tickets up by key
 (`lookup`), colours a status (`badge`) and builds links (`url`, `commentUrl`).
 Jira is the only one so far; GitHub Issues would be another entry there.
@@ -172,7 +172,7 @@ Other mods can read the synced data from Herdr shared state under
 ## Development
 
 ```sh
-node --test hubboard/*.test.mjs
+node --test mods/hubboard/*.test.mjs
 ```
 
 `model.js` holds pure logic and is unit tested. `board.js`, `sync.js` and

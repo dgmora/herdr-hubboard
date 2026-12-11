@@ -130,17 +130,33 @@ export function demoSnapshot(scope) {
     }),
   ];
   const issues = [
-    issue("SHOP-142", "Show delivery estimates at checkout", "In Progress", "indeterminate"),
-    issue("SHOP-151", "Retry declined card payments once", "In Review", "indeterminate"),
+    issue(
+      "SHOP-142",
+      "Show delivery estimates at checkout",
+      "In Progress",
+      "indeterminate",
+    ),
+    issue(
+      "SHOP-151",
+      "Retry declined card payments once",
+      "In Review",
+      "indeterminate",
+    ),
     issue("SHOP-160", "Lazy-load product images", "In Review", "indeterminate"),
     issue("SHOP-171", "Gift messages on orders", "To Do", "new", {
       description:
         "Let shoppers add a short **gift message** that prints on the packing slip.",
     }),
     issue("SHOP-174", "Wishlist sharing links", "To Do", "new"),
-    issue("SHOP-168", "Checkout fails for postcodes with spaces", "To Do", "new", {
-      assignee: null,
-    }),
+    issue(
+      "SHOP-168",
+      "Checkout fails for postcodes with spaces",
+      "To Do",
+      "new",
+      {
+        assignee: null,
+      },
+    ),
   ];
   return {
     scope,
