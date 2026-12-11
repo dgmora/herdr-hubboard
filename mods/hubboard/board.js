@@ -38,6 +38,30 @@ import {
 } from "./model.js";
 import { ticketSystem } from "./tickets.js";
 import {
+  KEYS,
+  COMMAND_NAMES,
+  COMMAND_HELP,
+  KEY_ACTION,
+  COMMAND_ACTION,
+  HELP_GROUPS,
+  HINT_KEYS,
+  hintLabels,
+} from "./keymap.js";
+import {
+  BADGE_TONE,
+  tone,
+  mix,
+  ink,
+  panelBg,
+  line,
+  cardBg,
+  pill,
+  button,
+  text,
+  caption,
+} from "./theme.js";
+import { highlightWrapped, highlight, setSearchTone } from "./search.js";
+import {
   workspaceDemands,
   REFRESH,
   CONFIG,
@@ -248,7 +272,7 @@ class CardView extends View {
 export class WorkBoard {
   init(config, cx) {
     this.config = config;
-    searchTone = config?.searchHighlight ?? searchTone;
+    if (config?.searchHighlight) setSearchTone(config.searchHighlight);
     this.doneCount = config?.doneCount ?? 5;
     this.section = "All";
     this.actionOnly = false;

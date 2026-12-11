@@ -2,7 +2,8 @@ import { View, div } from "gpui-kit";
 import { exec, appHome, checking, props, nextCommand } from "herdr";
 import { createLogger, failureKind, renderSteps } from "./logging.js";
 import { WorkSync, boardShown, showBoard } from "./sync.js";
-import { WorkBoard, nav } from "./board.js";
+import { WorkBoard } from "./board.js";
+import { nav } from "./nav.js";
 import { BoardHelp } from "./help.js";
 
 const SLOW_RENDER_MS = 30;
