@@ -207,6 +207,7 @@ const AUTHORS = [
   "Done",
   "Blocked / unknown",
 ];
+const CARD_GAP = 8;
 const STACKED_UNDER = { Done: "Ready to merge", Reported: "To do" };
 const REVIEWERS = [
   "To review",
@@ -1698,7 +1699,7 @@ export class WorkBoard {
       );
     const cards = v_flex()
       .id("work-col-" + section + "-" + col)
-      .gap(8)
+      .gap(CARD_GAP)
       .children(items.map((item) => this.card(item, t, demands, allPRs, cx)))
       .when(!items.length && col !== "Reported", (e) =>
         e.child(
@@ -2377,23 +2378,21 @@ export class WorkBoard {
     this.reveal(this.selected);
     cx.notify();
   }
-  tops(col) {
-    let y = 0;
-    return col.items.map((i) => {
-      const h = this.heights.get(i.id) ?? 0;
-      const top = y;
-      y += h + 8;
-      return [top, h];
+  cardSpans(col) {
+    let top = 0;
+    return col.items.map((item) => {
+      const bottom = top + (this.heights.get(item.id) ?? 0);
+      const span = { top, bottom };
+      top = bottom + CARD_GAP;
+      return span;
     });
   }
-  middle(col, row) {
-    const [top, h] = this.tops(col)[row];
-    return top + h / 2;
-  }
-  rowAt(col, y) {
-    const tops = this.tops(col);
-    const hit = tops.findIndex(([top, h]) => y < top + h + 8);
-    return hit < 0 ? tops.length - 1 : hit;
+  rowBeside(from, row, to) {
+    const current = this.cardSpans(from)[row];
+    const middle = (current.top + current.bottom) / 2;
+    const spans = this.cardSpans(to);
+    const beside = spans.findIndex((span) => middle <= span.bottom + CARD_GAP);
+    return beside === -1 ? spans.length - 1 : beside;
   }
   move(key, cx) {
     const cols = this.navColumns();
@@ -2408,7 +2407,7 @@ export class WorkBoard {
             (key === "l" ? 1 : -1)
         ];
       if (next?.section === col.section)
-        this.pick(next, this.rowAt(next, this.middle(col, row)), cx);
+        this.pick(next, this.rowBeside(col, row, next), cx);
       return;
     }
     const down = key === "j",
