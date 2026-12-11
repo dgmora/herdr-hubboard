@@ -154,7 +154,7 @@ test("search pagination and direct reconciliation", async () => {
   assert.ok(queries[1].includes('after:"cursor"'));
 });
 
-test("activity keeps human and bot discussion, mentions and my latest request", () => {
+test("activity keeps human discussion, bot reviews, mentions and my latest request", () => {
   const human = (login) => ({ __typename: "User", login });
   const a = activity(
     {
@@ -256,7 +256,7 @@ test("activity keeps human and bot discussion, mentions and my latest request", 
   assert.equal(a.requestedAt, "t1");
   assert.deepEqual(
     a.global.map((e) => e.who + ":" + e.mentions),
-    ["ci:false", "alice:true", "bob:true", "github-actions:false"],
+    ["alice:true", "bob:true", "github-actions:false"],
   );
   assert.deepEqual(
     a.threads.map((t) => t.path),

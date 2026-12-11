@@ -77,6 +77,10 @@ export function activity(d, login, orgs, teams) {
       )
       .map((t) => t.comments?.nodes?.[0]?.pullRequestReview?.id),
   );
+  const botChatter = (n) =>
+    n.__typename === "IssueComment" &&
+    n.author.__typename === "Bot" &&
+    !mention.test(n.body ?? "");
   const handled = (n) =>
     n.__typename === "PullRequestReview" &&
     n.comments?.totalCount > 0 &&
@@ -89,7 +93,8 @@ export function activity(d, login, orgs, teams) {
           authored(n) &&
           (n.__typename === "IssueComment" ||
             (n.__typename === "PullRequestReview" && n.state !== "PENDING")) &&
-          !handled(n),
+          !handled(n) &&
+          !botChatter(n),
       )
       .map((n) => entry(n, n.createdAt ?? n.submittedAt)),
     threads: threads
