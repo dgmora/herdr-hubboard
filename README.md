@@ -133,7 +133,7 @@ instead of calling any CLI, to try the board or take screenshots.
 
 | Prop                     | Required    | Meaning                                                                                                                                           |
 | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github.org`             | yes         | Organization whose PRs the board shows. You must be a member.                                                                                     |
+| `github.org`             | yes         | GitHub organization (not a user account) whose PRs the board shows. You must be a member.                                                         |
 | `github.cwd`             | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
 | `github.excludedLogin`   | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
 | `github.login`           | no          | The only login the board may use.                                                                                                                 |
@@ -180,22 +180,32 @@ On the board, press `?` for the full list:
 | `O`, `gp`, `gt`   | Open in the browser: the card, the PR, the ticket                   |
 | `gs`              | Go to the card's workspace, or create one                           |
 | `y`, `Y`          | Copy the card's URL, the ticket's URL                               |
-| `f`               | Label everything clickable; type a label to click it                |
+| `f`               | Label everything clickable, as in Vimium; type a label to click it  |
 | `a`               | Toggle the _Needs attention_ filter                                 |
 | `/`, `n`, `N`     | Search, next / previous match                                       |
 | `r`               | Sync now                                                            |
 | `:`               | Command line: `q`, `noh`, `sync`, `syncPause`, `syncResume`, `help` |
 | `Esc`             | Close hints, search or the panel                                    |
 
-## Syncing and logs
+## Design
 
-The board syncs every 15 minutes and when you leave the Herdr window (see `refresh`). Several
-windows share one sync. Request timings, sanitized failures and sync summaries
-go to `~/.config/herdr-app/logs/mods.log` (one rotated backup). Counts are CLI
+**Keys.** Moving around uses Vim keys (`hjkl`, `gg`/`G`, `/`, `:`). Anything
+clickable can be reached through Vimium-style hints (`f`), and `o`/`O`/`y`
+open or copy links the way Vimium does. You never need the mouse.
+
+**Syncing.** The board syncs every 15 minutes, when you leave the Herdr window
+and the last sync is a few minutes old, and when you press `r` (see `refresh`).
+Between syncs it draws from a snapshot it keeps in memory, so moving around
+and opening cards make no network calls. Each sync batches its GitHub requests
+into a few GraphQL calls through `gh`. When several Herdr windows are open,
+one of them holds a lease and syncs for all of them.
+
+**Logs.** Request timings, sanitized failures and sync summaries go to
+`~/.config/herdr-app/logs/mods.log`, with one rotated backup. Counts are CLI
 invocations, not HTTP requests. Tokens, queries and payloads are never logged.
 
-Other mods can read the synced data from Herdr shared state under
-`work.snapshot.v1` and `work.config.v1`.
+**Shared data.** Other mods can read the synced data from Herdr shared state
+under `work.snapshot.v1` and `work.config.v1`.
 
 ## Development
 
