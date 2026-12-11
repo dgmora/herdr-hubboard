@@ -1379,6 +1379,15 @@ export class WorkBoard {
         p.author?.login &&
         p.author.login !== this.login &&
         small(t.dim, "@" + p.author.login),
+      ...(isTicket ? [] : (p.reasons ?? [])).map((reason) =>
+        small(
+          tone(
+            t,
+            reason === "Auto-merge enabled" ? "Ready to merge" : p.column,
+          ),
+          reason,
+        ),
+      ),
       !isTicket &&
         p.createdAt &&
         small(
@@ -1392,15 +1401,6 @@ export class WorkBoard {
                 age(p.createdAt) +
                 " ago",
         ),
-      ...(isTicket ? [] : (p.reasons ?? [])).map((reason) =>
-        small(
-          tone(
-            t,
-            reason === "Auto-merge enabled" ? "Ready to merge" : p.column,
-          ),
-          reason,
-        ),
-      ),
     ].filter(Boolean);
     if (!links.length) return lines;
     const chip = this.cardLink(
