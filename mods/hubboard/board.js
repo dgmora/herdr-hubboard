@@ -108,6 +108,15 @@ const MERGED_COLUMN = { "To review": "Needs me", "To re-review": "Needs me" };
 const MORE_TOGGLES = {
   "work-done-more": "showAllDone",
   "work-reported-more": "showReported",
+  "work-ignored-more": "showIgnored",
+};
+const COLLAPSED = {
+  Reported: {
+    id: "work-reported-more",
+    show: "showReported",
+    label: "reported, not started",
+  },
+  Ignored: { id: "work-ignored-more", show: "showIgnored", label: "ignored" },
 };
 const ONLY_WHEN_USED = ["Reported", "Blocked / unknown", "Unknown", "Ignored"];
 // Aliases key on "owner/name" or the bare name, case ignored.
@@ -1376,11 +1385,12 @@ export class WorkBoard {
       .map((col) => {
         const inCol = items.filter((item) => columnOf(item) === col);
         if (col === "Done") return { col, items: this.done(inCol) };
-        if (col === "Reported") {
-          this.reportedTotal = inCol.length;
+        const collapsed = COLLAPSED[col];
+        if (collapsed) {
+          this.collapsedTotals[col] = inCol.length;
           return {
             col,
-            items: this.showReported ? inCol : [],
+            items: this[collapsed.show] ? inCol : [],
             total: inCol.length,
           };
         }
@@ -1389,12 +1399,11 @@ export class WorkBoard {
       .filter(
         (g) => (g.total ?? g.items.length) || !ONLY_WHEN_USED.includes(g.col),
       );
-    const tray = (col) => col === "Ignored" && !this.showIgnored;
-    this.groups.push(...groups.map((g) => (tray(g.col) ? [] : g.items)));
+    this.groups.push(...groups.map((g) => g.items));
     this.groupMore.push(
       ...groups.map((g) =>
-        g.col === "Reported"
-          ? "work-reported-more"
+        COLLAPSED[g.col]
+          ? COLLAPSED[g.col].id
           : g.col === "Done" && this.doneTotal > this.doneCount
             ? "work-done-more"
             : null,
@@ -1421,9 +1430,7 @@ export class WorkBoard {
       .child(pill(items.length, t.muted, t.canvas));
     const columnViews = [];
     groups.forEach(({ col, items }, i) => {
-      const view = tray(col)
-        ? this.tray(items, t)
-        : this.column(title, col, items, t, demands, allPRs, cx);
+      const view = this.column(title, col, items, t, demands, allPRs, cx);
       if (STACKED_UNDER[col] && groups[i - 1]?.col === STACKED_UNDER[col])
         columnViews.push(
           v_flex()
@@ -1463,39 +1470,6 @@ export class WorkBoard {
     this.doneTotal = recent.length;
     return this.showAllDone ? recent : recent.slice(0, this.doneCount);
   }
-  setIgnoredShown(show, cx) {
-    this.showIgnored = show;
-    this.refresh(cx);
-  }
-  tray(items, t) {
-    const action = (_e, cx) => this.setIgnoredShown(true, cx);
-    return this.hintable(
-      h_flex()
-        .id("work-ignored-tray")
-        .flex_none()
-        .items_center()
-        .gap(7)
-        .px(10)
-        .py(8)
-        .bg(panelBg(t))
-        .rounded(8)
-        .border_1()
-        .border_color(line(t))
-        .text_size(12)
-        .font_semibold()
-        .text_color(t.dim)
-        .hover((s) => s.text_color(t.foreground).border_color(t.accent))
-        .cursor_pointer()
-        .tooltip("Show ignored reviews")
-        .on_click(action)
-        .child(div().flex_none().size(7).rounded_full().bg(t.dim))
-        .child("Ignored")
-        .child(pill(items.length, t.dim, panelBg(t)))
-        .child(div().text_color(t.muted).child("›")),
-      action,
-      t,
-    );
-  }
   column(section, col, items, t, demands, allPRs, cx) {
     this.renderStep("column:" + col);
     const under = STACKED_UNDER[col];
@@ -1522,19 +1496,9 @@ export class WorkBoard {
           .text_color(color)
           .child(col),
       )
-      .when(col === "Ignored", (e) =>
-        e.child(
-          this.btn(
-            "work-ignored-hide",
-            "Hide",
-            (_e, cx) => this.setIgnoredShown(false, cx),
-            t,
-          ),
-        ),
-      )
       .child(
         pill(
-          col === "Reported" ? this.reportedTotal : items.length,
+          COLLAPSED[col] ? this.collapsedTotals[col] : items.length,
           items.length ? color : t.dim,
           panelBg(t),
         ),
@@ -1543,7 +1507,7 @@ export class WorkBoard {
       .id("work-col-" + section + "-" + col)
       .gap(CARD_GAP)
       .children(items.map((item) => this.card(item, t, demands)))
-      .when(!items.length && col !== "Reported", (e) =>
+      .when(!items.length && !COLLAPSED[col], (e) =>
         e.child(
           div()
             .px(2)
@@ -1586,12 +1550,15 @@ export class WorkBoard {
                   recentDays() +
                   " days",
           )
-        : col === "Reported"
+        : COLLAPSED[col]
           ? moreLink(
-              "work-reported-more",
-              this.showReported
-                ? "Hide reported"
-                : "Show " + this.reportedTotal + " reported, not started",
+              COLLAPSED[col].id,
+              this[COLLAPSED[col].show]
+                ? "Hide " + col.toLowerCase()
+                : "Show " +
+                    this.collapsedTotals[col] +
+                    " " +
+                    COLLAPSED[col].label,
             )
           : null;
     return v_flex()
@@ -2427,6 +2394,7 @@ export class WorkBoard {
     this.groups = [];
     this.groupSections = [];
     this.groupMore = [];
+    this.collapsedTotals = {};
     this.groupStacked = [];
     this.cardColumns.clear();
     this.labels = hintLabels(this.targetCount ?? 0);
