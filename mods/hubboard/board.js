@@ -2952,13 +2952,34 @@ export class WorkBoard {
               .gap(6)
               .items_center()
               .child(
-                this.btn(
-                  "work-layout",
-                  "Merged",
-                  (_e, cx) => this.act("layout", null, cx),
-                  t,
-                  this.merged,
-                ),
+                h_flex()
+                  .gap(2)
+                  .p(2)
+                  .rounded(6)
+                  .border_1()
+                  .border_color(line(t))
+                  .children(
+                    [
+                      ["Sections", false],
+                      ["Merged", true],
+                    ].map(([name, merged]) =>
+                      this.btn(
+                        "layout-" + name,
+                        name,
+                        (_e, cx) => {
+                          if (this.merged !== merged)
+                            this.act("layout", null, cx);
+                        },
+                        t,
+                        this.merged === merged,
+                      ),
+                    ),
+                  ),
+              )
+              .children(
+                this.merged
+                  ? []
+                  : [div().flex_none().w(1).h(18).mx(6).bg(line(t))],
               )
               .children(
                 Object.entries(
