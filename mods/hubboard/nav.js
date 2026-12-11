@@ -95,7 +95,7 @@ export function nav() {
               .h(16)
               .px(4)
               .rounded_full()
-              .bg(t.ansi3)
+              .bg(t.blocked)
               .text_color(t.chrome)
               .text_size(10)
               .font_semibold()
