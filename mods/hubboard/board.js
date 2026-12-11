@@ -6,6 +6,7 @@ import {
   Input,
   ScrollHandle,
   TextView,
+  Popup,
 } from "gpui-base";
 import {
   exec,
@@ -1264,13 +1265,19 @@ export class WorkBoard {
       .child(div().opacity(0.45).child(this.hintTyped.toUpperCase()))
       .child(label.slice(this.hintTyped.length).toUpperCase());
     // Straddles the top-left corner, so it neither hides the element nor sits
-    // flush on its edge. A sibling after the element paints over its border; a
-    // child would sit under it.
+    // flush on its edge. A popup paints above every border and card around it.
     return v_flex()
       .flex_none()
       .relative()
       .child(el)
-      .child(badge.absolute().top(-8).left(-8));
+      .child(
+        Popup.new("hint-" + i, div().size(0))
+          .absolute()
+          .top(-8)
+          .left(-8)
+          .anchor("top_left")
+          .content(badge),
+      );
   }
   // A clickable spot inside a card that must not also select the card.
   // `slot` is the hint target the board already registered for a card's link.
