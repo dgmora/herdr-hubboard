@@ -239,26 +239,31 @@ change. Each ticket gets one target from all your PRs that name it (in the
 branch or title):
 
 - **Draft**: any of them is an open draft. The ticket goes to _In progress_.
-- **Ready**: they are open and none is a draft. The ticket goes to review.
+- **Ready**: they are open, none is a draft and one isn't approved yet. The
+  ticket goes to review.
+- **Approved**: every open one is approved or in the merge queue. The ticket
+  goes to _Ready to deploy_, if your workflow has it.
 - **Merged**: none is open and at least one is merged. The ticket goes to done.
 
 PRs closed without merging don't count. A PR that names two tickets counts for
 both.
 
 On every sync each ticket is moved to match its PRs, backwards too: a PR turned
-back into a draft moves its ticket back to _In progress_. A ticket moved by hand
-to a status that disagrees with its PRs is moved back. Only tickets assigned to
+back into a draft moves its ticket back to _In progress_. A ticket updated in
+Jira after its PRs last changed is left alone, so a move by hand sticks until a
+PR changes again. Any edit counts, a comment too. Only tickets assigned to
 you that aren't done move; unassigned tickets you reported and your epics'
 children assigned to others don't.
 
 The board picks the move by name from the moves Jira allows from the ticket's
 current status. It ignores case and matches part of the name. By default:
 
-| Target   | Matches               | Examples                    |
-| -------- | --------------------- | --------------------------- |
-| `draft`  | `progress`            | In Progress, In Progress 🛠️ |
-| `ready`  | `review`              | In Review, Code Review 🔍   |
-| `merged` | `deploy`, then `done` | Ready to Deploy 🚀, Done    |
+| Target     | Matches    | Examples                    |
+| ---------- | ---------- | --------------------------- |
+| `draft`    | `progress` | In Progress, In Progress 🛠️ |
+| `ready`    | `review`   | In Review, Code Review 🔍   |
+| `approved` | `deploy`   | Ready to Deploy 🚀          |
+| `merged`   | `done`     | Done ✔️                     |
 
 The patterns are tried in order, and the first that matches exactly one move
 wins. A ticket already in a matching status, or with no single matching move,

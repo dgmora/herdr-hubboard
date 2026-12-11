@@ -609,41 +609,51 @@ test("bindingLabel shows the key bound to an action", () => {
   assert.equal(bindingLabel(keys, "other"), undefined);
 });
 
-const authored = (title, state, isDraft = false, login = "me") => ({
+const authored = (title, state, isDraft = false, login = "me", extra = {}) => ({
   title,
   state,
   isDraft,
   author: { login },
+  updatedAt: "2026-12-11T10:00:00Z",
+  ...extra,
 });
 
-test("ticketTargets combines every PR of mine that names a ticket", () => {
+test("ticketTargets follows the least advanced of my PRs naming a ticket", () => {
+  const at = (updatedAt) => ({ updatedAt });
+  const targets = ticketTargets(
+    [
+      authored("SHOP-1 a", "OPEN", true),
+      authored("SHOP-1 b", "OPEN", false, "me", at("2026-12-11T12:00:00Z")),
+      authored("SHOP-2 a", "OPEN"),
+      authored("SHOP-2 b", "MERGED"),
+      authored("SHOP-3", "OPEN", false, "me", { reviewDecision: "APPROVED" }),
+      authored("SHOP-4", "OPEN", false, "me", { mergeQueueEntry: { id: 1 } }),
+      authored("SHOP-5 SHOP-6", "MERGED"),
+      authored("SHOP-6 b", "CLOSED"),
+      authored("SHOP-7", "OPEN", false, "someone"),
+    ],
+    "Me",
+  );
   assert.deepEqual(
-    ticketTargets(
-      [
-        authored("SHOP-1 a", "OPEN", true),
-        authored("SHOP-1 b", "OPEN"),
-        authored("SHOP-2 a", "OPEN"),
-        authored("SHOP-2 b", "MERGED"),
-        authored("SHOP-3 SHOP-4", "MERGED"),
-        authored("SHOP-4 b", "CLOSED"),
-        authored("SHOP-5", "OPEN", false, "someone"),
-      ],
-      "Me",
-    ),
+    Object.fromEntries(Object.entries(targets).map(([k, t]) => [k, t.target])),
     {
       "SHOP-1": "draft",
       "SHOP-2": "ready",
-      "SHOP-3": "merged",
-      "SHOP-4": "merged",
+      "SHOP-3": "approved",
+      "SHOP-4": "approved",
+      "SHOP-5": "merged",
+      "SHOP-6": "merged",
     },
   );
+  assert.equal(targets["SHOP-1"].changedAt, "2026-12-11T12:00:00Z");
 });
 
 test("syncPatterns layers project and global config over the defaults", () => {
   assert.deepEqual(syncPatterns(true, "SHOP-1"), {
     draft: ["progress"],
     ready: ["review"],
-    merged: ["deploy", "done"],
+    approved: ["deploy"],
+    merged: ["done"],
   });
   const sync = {
     merged: "Done",
@@ -690,10 +700,11 @@ const fakeJira = (transitions, error) => {
   };
 };
 
-const mineIssue = (key, status) => ({
+const mineIssue = (key, status, updated = "2026-12-11T09:00:00.000+0000") => ({
   key,
   assignedToMe: true,
   status: { name: status },
+  updated,
 });
 
 // ENG-1's PR is ready for review.
@@ -771,6 +782,19 @@ test("syncTickets leaves alone tickets already in place, held by others or witho
         "ENG-1": mineIssue("ENG-1", "Code Review"),
         "ENG-8": { key: "ENG-8", status: { name: "To Do" } },
         "ENG-9": mineIssue("ENG-9", "To Do"),
+      },
+    },
+  });
+  assert.deepEqual(jira.calls, []);
+});
+
+test("syncTickets leaves a ticket edited after its PRs last changed", async () => {
+  const jira = fakeJira([{ id: "31", name: "In Review" }]);
+  await runSync(jira, {
+    tickets: {
+      assigned: ["ENG-1"],
+      issues: {
+        "ENG-1": mineIssue("ENG-1", "QA", "2026-12-11T11:30:00.000+0100"),
       },
     },
   });

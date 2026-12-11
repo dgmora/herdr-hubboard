@@ -624,31 +624,35 @@ export function fillArgv(spec, pr, args = "") {
 const SYNC_PATTERNS = {
   draft: ["progress"],
   ready: ["review"],
-  merged: ["deploy", "done"],
+  approved: ["deploy"],
+  merged: ["done"],
 };
+const STAGES = Object.keys(SYNC_PATTERNS);
 
-// A ticket stays in progress while any of my PRs naming it is a draft, goes to review once
-// every open one is ready, and counts as merged only when none is left open.
+function prStage(p) {
+  if (p.state === "MERGED") return "merged";
+  if (p.state !== "OPEN") return null;
+  if (p.isDraft) return "draft";
+  return p.reviewDecision === "APPROVED" || p.mergeQueueEntry
+    ? "approved"
+    : "ready";
+}
+
+// A ticket follows the least advanced of my PRs naming it, and remembers when the latest
+// of them last changed.
 export function ticketTargets(prs, login) {
-  const states = {};
+  const targets = {};
   for (const p of prs) {
     if (p.author?.login?.toLowerCase() !== login?.toLowerCase()) continue;
-    const state =
-      p.state === "MERGED"
-        ? "merged"
-        : p.state === "OPEN"
-          ? p.isDraft
-            ? "draft"
-            : "ready"
-          : null;
-    if (state) for (const k of prKeys(p)) (states[k] ??= new Set()).add(state);
+    const stage = prStage(p);
+    if (!stage) continue;
+    for (const k of prKeys(p)) {
+      const t = (targets[k] ??= { target: stage, changedAt: "" });
+      if (STAGES.indexOf(stage) < STAGES.indexOf(t.target)) t.target = stage;
+      if ((p.updatedAt ?? "") > t.changedAt) t.changedAt = p.updatedAt;
+    }
   }
-  return Object.fromEntries(
-    Object.entries(states).map(([k, s]) => [
-      k,
-      s.has("draft") ? "draft" : s.has("ready") ? "ready" : "merged",
-    ]),
-  );
+  return targets;
 }
 
 export function syncPatterns(sync, key) {
@@ -702,6 +706,10 @@ function movedTo(tickets, key, to) {
 }
 
 // Moves each ticket assigned to me to where its PRs stand, and returns the tickets as they now stand.
+// Jira writes offsets as +0100, which not every Date.parse accepts.
+const jiraTime = (s) =>
+  Date.parse(String(s).replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+
 export async function syncTickets({
   prs,
   login,
@@ -714,9 +722,11 @@ export async function syncTickets({
 }) {
   const targets = ticketTargets(prs, login);
   for (const key of tickets.assigned) {
-    const target = targets[key];
+    const { target, changedAt } = targets[key] ?? {};
     const issue = tickets.issues[key];
     if (!target || !issue?.assignedToMe) continue;
+    // Someone touched the ticket after its PRs last changed, so their status wins.
+    if (jiraTime(issue.updated) > Date.parse(changedAt)) continue;
     const patterns = syncPatterns(sync, key)[target];
     if (!patterns.length || inStatus(issue.status?.name, patterns)) continue;
     if (!holdsLease()) break;
