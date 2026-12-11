@@ -598,14 +598,14 @@ export class WorkBoard {
   completions() {
     return fuzzyFilter(this.compBase ?? "", [
       ...COMMAND_NAMES,
-      ...Object.keys(this.customCommands),
+      ...Object.keys(this.spaceCommands),
     ]);
   }
-  get customCommands() {
-    return this.config?.commands ?? {};
+  get spaceCommands() {
+    return this.config?.spaceCommands ?? {};
   }
   commandHelp(name) {
-    return COMMAND_HELP.get(name) ?? this.customCommands[name]?.help;
+    return COMMAND_HELP.get(name) ?? this.spaceCommands[name]?.help;
   }
   // Tab / Shift-Tab cycle like Neovim's wildmenu, wrapping back to the typed text.
   complete(step, cx) {
@@ -624,8 +624,8 @@ export class WorkBoard {
       ),
       action = COMMAND_ACTION.get(name);
     const [word, ...rest] = command.split(/\s+/);
-    const custom = Object.hasOwn(this.customCommands, word)
-      ? this.customCommands[word]
+    const custom = Object.hasOwn(this.spaceCommands, word)
+      ? this.spaceCommands[word]
       : null;
     if (action) this.act(action, name, cx);
     else if (custom) this.runCustom(custom, rest.join(" "), cx);
