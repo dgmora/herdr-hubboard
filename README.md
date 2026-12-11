@@ -16,6 +16,14 @@ a ticket system grouped by workflow status, next to your Herdr workspaces.
 - Cards link to the Herdr workspace whose branch matches the PR or ticket.
 - The sidebar switch shows how many items need you and when the board last synced.
 
+![hubboard](preview.png)
+
+## Caveats
+
+- Styled mostly for Solarized Dark; untested with other themes.
+- Tested with both GitHub and Jira; untested with GitHub alone.
+- Tested on a 24-inch monitor; it may not look good on smaller screens.
+
 ## Requirements
 
 - Herdr.app.
@@ -37,6 +45,14 @@ herdr-app check ~/.config/herdr-app/mods/hubboard
 
 Merge `keys.json` from this repo into `~/.config/herdr-app/keys.json` to bind
 the board to `cmd-shift-b` (see [Keys](#keys)).
+
+### From the recipe
+
+`RECIPE.md` is a brief an agent can build the mod from in an empty folder.
+Use it when the files here don't run on your Herdr.app version or you want
+the board changed: ask the agent in Herdr.app to add the mod from this
+repository (or from herdr.dev/mods). It copies the files when they work and
+builds from the recipe when they don't or when you ask for changes.
 
 ## Add it to a layout
 
