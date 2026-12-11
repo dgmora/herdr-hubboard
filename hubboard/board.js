@@ -1645,7 +1645,13 @@ export class WorkBoard {
                 " ago",
         ),
       ...(isTicket ? [] : (p.reasons ?? [])).map((reason) =>
-        small(tone(t, p.column), reason),
+        small(
+          tone(
+            t,
+            reason === "Auto-merge enabled" ? "Ready to merge" : p.column,
+          ),
+          reason,
+        ),
       ),
     ].filter(Boolean);
     if (!links.length) return lines;
