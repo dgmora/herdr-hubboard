@@ -23,6 +23,7 @@ import {
   syncPatterns,
   pickTransition,
   inStatus,
+  syncTicketMoves,
   fillArgv,
 } from "./model.js";
 
@@ -406,11 +407,21 @@ test("matched ticket is not a missing sidebar lookup", () => {
       tickets: { issues: { "SHOP-1": { key: "SHOP-1" } } },
     };
   assert.equal(
-    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "SHOP-1" }], now, 300000),
+    workspaceRefreshDue(
+      snapshot,
+      [{ key: "x", ticket: "SHOP-1" }],
+      now,
+      300000,
+    ),
     false,
   );
   assert.equal(
-    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "SHOP-2" }], now, 300000),
+    workspaceRefreshDue(
+      snapshot,
+      [{ key: "x", ticket: "SHOP-2" }],
+      now,
+      300000,
+    ),
     true,
   );
   assert.equal(
@@ -680,4 +691,80 @@ test("pickTransition takes the first pattern with a single match, ignoring case"
   );
   assert.equal(pickTransition([t("Done")], ["review"]), null);
   assert.equal(inStatus("In Progress 🛠️", ["progress"]), true);
+});
+
+const fakeJira = (transitions, fail = new Set()) => {
+  const calls = [];
+  return {
+    calls,
+    transitions: async (exec, key) => {
+      calls.push([exec, "list", key]);
+      return transitions;
+    },
+    transition: async (exec, key, id) => {
+      calls.push([exec, "move", key, id]);
+      if (fail.has(key)) throw Error("boom");
+    },
+  };
+};
+
+const moveTickets = (system, overrides = {}) =>
+  syncTicketMoves({
+    targets: { "ENG-1": "ready" },
+    previous: { "ENG-1": "draft" },
+    assigned: ["ENG-1"],
+    issues: { "ENG-1": { key: "ENG-1", status: { name: "In Progress" } } },
+    sync: true,
+    system,
+    exec: { read: "read", write: "write" },
+    holdsLease: () => true,
+    record: () => {},
+    ...overrides,
+  });
+
+test("syncTicketMoves lists moves with the read exec and moves with the write exec", async () => {
+  const jira = fakeJira([
+    { id: "31", name: "In Review", category: "indeterminate" },
+  ]);
+  const { next, moved } = await moveTickets(jira);
+  assert.deepEqual(jira.calls, [
+    ["read", "list", "ENG-1"],
+    ["write", "move", "ENG-1", "31"],
+  ]);
+  assert.deepEqual(next, { "ENG-1": "ready" });
+  assert.equal(moved[0].to.name, "In Review");
+});
+
+test("syncTicketMoves keeps the old target when a move fails or has no match, so it retries", async () => {
+  const failing = await moveTickets(
+    fakeJira([{ id: "31", name: "In Review" }], new Set(["ENG-1"])),
+  );
+  assert.deepEqual(failing, { next: { "ENG-1": "draft" }, moved: [] });
+  const unmatched = await moveTickets(fakeJira([{ id: "41", name: "Done" }]));
+  assert.deepEqual(unmatched.next, { "ENG-1": "draft" });
+});
+
+test("syncTicketMoves records a ticket already in place without calling Jira", async () => {
+  const jira = fakeJira([]);
+  const { next } = await moveTickets(jira, {
+    issues: { "ENG-1": { key: "ENG-1", status: { name: "Code Review" } } },
+  });
+  assert.deepEqual(jira.calls, []);
+  assert.deepEqual(next, { "ENG-1": "ready" });
+});
+
+test("syncTicketMoves keeps assigned tickets whose PRs left the window and drops the rest", async () => {
+  const { next } = await moveTickets(fakeJira([]), {
+    targets: {},
+    previous: { "ENG-1": "merged", "ENG-2": "merged" },
+    assigned: ["ENG-1"],
+  });
+  assert.deepEqual(next, { "ENG-1": "merged" });
+});
+
+test("syncTicketMoves stops when another window takes the lease", async () => {
+  const jira = fakeJira([{ id: "31", name: "In Review" }]);
+  const { next } = await moveTickets(jira, { holdsLease: () => false });
+  assert.deepEqual(jira.calls, []);
+  assert.deepEqual(next, { "ENG-1": "draft" });
 });

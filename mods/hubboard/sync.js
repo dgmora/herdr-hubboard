@@ -25,10 +25,7 @@ import {
   orgsOf,
   inOrgs,
   ticketTargets,
-  ticketMoves,
-  syncPatterns,
-  inStatus,
-  pickTransition,
+  syncTicketMoves,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -233,36 +230,42 @@ export class WorkSync {
     if (shared(LEASE)?.owner === this.owner) setShared(LEASE, null);
     if (activeRun === this.owner) activeRun = null;
   }
-  // The first run only records each ticket's target, so turning sync on moves nothing.
-  async syncTickets(snapshot, tickets, exec) {
+  // A first run, or one after the config changed, only records each ticket's target.
+  async syncTickets(snapshot, tickets, exec, owner) {
+    const holdsLease = () => shared(LEASE)?.owner === owner;
     const targets = ticketTargets(snapshot.github.prs, snapshot.github.login);
-    const previous = shared(TICKET_SYNC);
-    setShared(TICKET_SYNC, targets);
-    if (!previous) return;
-    const moves = ticketMoves(targets, previous, snapshot.tickets.assigned);
-    for (const { key, target } of moves) {
+    const stored = shared(TICKET_SYNC);
+    const save = (t) =>
+      holdsLease() && setShared(TICKET_SYNC, { scope: this.scope, targets: t });
+    if (stored?.scope !== this.scope) return save(targets);
+    const { next, moved } = await syncTicketMoves({
+      targets,
+      previous: stored.targets,
+      assigned: snapshot.tickets.assigned,
+      issues: snapshot.tickets.issues,
+      sync: this.config.tickets.sync,
+      system: tickets,
+      exec,
+      holdsLease,
+      record: (line, e) =>
+        this.log.record(e ? line + "=" + failureKind(e) : line),
+    });
+    save(next);
+    for (const { key, to } of moved) {
       const issue = snapshot.tickets.issues[key];
-      const patterns = syncPatterns(this.config.tickets.sync, key)[target];
-      if (!issue || !patterns.length || inStatus(issue.status?.name, patterns))
-        continue;
-      try {
-        const to = pickTransition(
-          await tickets.transitions(exec, key),
-          patterns,
+      snapshot.tickets.issues[key] = {
+        ...issue,
+        status: {
+          name: to.name,
+          statusCategory: to.category
+            ? { key: to.category }
+            : issue.status?.statusCategory,
+        },
+      };
+      if (to.category === "done")
+        snapshot.tickets.assigned = snapshot.tickets.assigned.filter(
+          (k) => k !== key,
         );
-        if (!to) {
-          this.log.record("tickets.move skipped=no-match target=" + target);
-          continue;
-        }
-        await tickets.transition(exec, key, to.id);
-        snapshot.tickets.issues[key] = {
-          ...issue,
-          status: { name: to.name, statusCategory: { key: to.category } },
-        };
-        this.log.record("tickets.move ok target=" + target);
-      } catch (e) {
-        this.log.record("tickets.move error=" + failureKind(e));
-      }
     }
   }
   scanWorkspaces(cx) {
@@ -358,6 +361,11 @@ export class WorkSync {
         snapshot.metrics.ticketCalls++;
         return retryingExec(...viaShell(this.config.shell, ...args));
       });
+      // Writes are not retried: a timed-out move may have landed, and the next sync retries it anyway.
+      const ticketsWriteExec = this.log.instrument((...args) => {
+        snapshot.metrics.ticketCalls++;
+        return exec(...viaShell(this.config.shell, ...args));
+      });
       try {
         // Start both providers together; publish only a completed source snapshot.
         const ghTask = async () => {
@@ -432,11 +440,17 @@ export class WorkSync {
           tickets &&
           this.config.tickets.sync &&
           ghDue &&
+          ticketsDue &&
           snapshot.github.login &&
           !snapshot.github.error &&
           !snapshot.tickets.error
         )
-          await this.syncTickets(snapshot, tickets, ticketsExec);
+          await this.syncTickets(
+            snapshot,
+            tickets,
+            { read: ticketsExec, write: ticketsWriteExec },
+            owner,
+          );
         const keep = new Set(demands.map((d) => d.key));
         for (const key of Object.keys(snapshot.workspacePrs))
           if (!keep.has(key)) delete snapshot.workspacePrs[key];

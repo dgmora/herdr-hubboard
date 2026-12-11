@@ -247,7 +247,8 @@ both.
 
 A ticket moves only when its target changes, so moving it by hand sticks until
 its PRs change again. Turning sync on moves nothing: the first sync only
-records where things stand. Only tickets assigned to you that aren't done move.
+records where things stand, and so does the first sync after the GitHub or
+ticket config changes. Only tickets assigned to you that aren't done move.
 
 The board picks the move by name from the moves Jira allows from the ticket's
 current status. It ignores case and matches part of the name. By default:
@@ -260,8 +261,9 @@ current status. It ignores case and matches part of the name. By default:
 
 The patterns are tried in order. The first that matches a move wins, but if it
 matches more than one move the ticket stays put. A ticket already in a matching
-status, or with no matching move, also stays put. Skips and failures go to the
-log.
+status, or with no matching move, also stays put. A move that fails or finds no
+match is tried again on the next sync; a failed move is not repeated within the
+same sync, since it may have gone through. Skips and failures go to the log.
 
 Pass an object instead of `true` to change the patterns, globally or per
 project key. Each value is a pattern or a list of them; an empty list turns
@@ -281,8 +283,14 @@ that move off:
 }
 ```
 
-One limit: if a ticket's only PR merges before you open its next one, the
-ticket goes to done.
+Limits:
+
+- If a ticket's only PR merges before you open its next one, the ticket goes to
+  done.
+- Any key in a PR title counts, so "Revert SHOP-9" moves SHOP-9 too.
+- Moves need the board to be running. If Herdr forgets its shared state on
+  restart, the next sync starts from a fresh record and changes made while it
+  was closed don't move anything.
 
 ## Keys
 

@@ -644,7 +644,7 @@ export function syncPatterns(sync, key) {
   return Object.fromEntries(
     Object.entries(SYNC_PATTERNS).map(([s, d]) => [
       s,
-      [own[s] ?? base[s] ?? d].flat(),
+      [own[s] ?? base[s] ?? d].flat().filter(Boolean),
     ]),
   );
 }
@@ -663,4 +663,53 @@ export function pickTransition(transitions, patterns) {
     if (found.length) return found.length === 1 ? found[0] : null;
   }
   return null;
+}
+
+// A ticket's target is recorded only once it moved or needs no move, so a failed or
+// unmatched move is tried again next sync. Targets of PRs that left the search window are
+// kept while the ticket is still assigned, so they can't come back looking new.
+export async function syncTicketMoves({
+  targets,
+  previous,
+  assigned,
+  issues,
+  sync,
+  system,
+  exec,
+  holdsLease,
+  record,
+}) {
+  const next = Object.fromEntries(
+    Object.entries(previous).filter(
+      ([k]) => k in targets || assigned.includes(k),
+    ),
+  );
+  const moved = [];
+  for (const { key, target } of ticketMoves(targets, previous, assigned)) {
+    if (!holdsLease()) break;
+    const issue = issues[key];
+    if (!issue) continue;
+    const patterns = syncPatterns(sync, key)[target];
+    if (!patterns.length || inStatus(issue.status?.name, patterns)) {
+      next[key] = target;
+      continue;
+    }
+    try {
+      const to = pickTransition(
+        await system.transitions(exec.read, key),
+        patterns,
+      );
+      if (!to) {
+        record("tickets.move skipped=no-match target=" + target);
+        continue;
+      }
+      await system.transition(exec.write, key, to.id);
+      next[key] = target;
+      moved.push({ key, to });
+      record("tickets.move ok target=" + target);
+    } catch (e) {
+      record("tickets.move error", e);
+    }
+  }
+  return { next, moved };
 }
