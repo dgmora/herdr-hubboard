@@ -1738,8 +1738,7 @@ export class WorkBoard {
     const columnOf = (item) =>
       item.kind === "ticket"
         ? ticketOnlyColumn(item.data)
-        : ((this.merged && MERGED_COLUMN[item.data.column]) ??
-          item.data.column);
+        : (this.merged && MERGED_COLUMN[item.data.column]) || item.data.column;
     const groups = columns
       .map((col) => {
         const inCol = items.filter((item) => columnOf(item) === col);
