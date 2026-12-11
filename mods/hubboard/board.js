@@ -255,7 +255,7 @@ function workspacesIcon(t, space, bg) {
 
 const recentDays = () => shared(CONFIG)?.github?.recentDays ?? 14;
 
-const WHICH_KEY_DELAY_MS = 300;
+const WHICH_KEY_DELAY_MS = 200;
 
 // One retained view per card, so moving the selection redraws two cards instead of the whole board.
 // Props hold plain data, so a card finds its board through this registry.
