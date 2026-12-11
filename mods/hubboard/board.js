@@ -2520,23 +2520,28 @@ export class WorkBoard {
     (this.groups ?? []).forEach((items, i) => {
       const more = this.groupMore?.[i];
       const own = more ? [...items, { id: more, kind: "more" }] : items;
-      if (this.groupStacked?.[i] && cols.length)
-        cols.at(-1).items = [...cols.at(-1).items, ...own];
-      else cols.push({ items: own, section: sections[i] });
+      const last = cols.at(-1);
+      if (this.groupStacked?.[i] && last) last.items = [...last.items, ...own];
+      else
+        cols.push({
+          items: own,
+          section: sections[i],
+          pos: last?.section === sections[i] ? last.pos + 1 : 0,
+        });
     });
     return cols.filter((c) => c.items.length);
   }
-  // The column at the same position in the section above or below, or null at the edge.
+  // The nonempty column nearest the same drawn position in the section above or below, or null at the edge.
   verticalNeighbor(col, delta) {
     const cols = this.navColumns();
     const sections = [...new Set(cols.map((c) => c.section))];
     const target = sections[sections.indexOf(col.section) + delta];
     if (!target) return null;
-    const at = cols
-      .filter((c) => c.section === col.section)
-      .findIndex((c) => c.items[0].id === col.items[0].id);
     const theirs = cols.filter((c) => c.section === target);
-    return theirs[Math.min(at, theirs.length - 1)];
+    const distance = (c) => Math.abs(c.pos - col.pos);
+    return theirs.reduce((best, c) =>
+      distance(c) < distance(best) ? c : best,
+    );
   }
   // Expands or collapses the column under a "Show more" link; expanding focuses the first card it revealed.
   toggleMore(id, cx) {
