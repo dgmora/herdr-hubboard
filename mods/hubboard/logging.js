@@ -52,8 +52,12 @@ export function operationFor(command, args) {
   if (/(^|\/)twg$/.test(command))
     return (
       "jira." +
-      ({ query: "search", "bulk-get": "bulk", get: "detail" }[args[2]] ??
-        "request")
+      ({
+        query: "search",
+        "bulk-get": "bulk",
+        get: "detail",
+        transition: "transition",
+      }[args[2]] ?? "request")
     );
   if (args.includes("graphql")) {
     const query = args.find((a) => a.startsWith("query=")) ?? "";

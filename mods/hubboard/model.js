@@ -600,3 +600,67 @@ export function fillArgv(spec, pr, args = "") {
   if (args && spec.withArgs) values.args = fill(spec.withArgs);
   return spec.argv.map(fill);
 }
+
+const SYNC_PATTERNS = {
+  draft: ["progress"],
+  ready: ["review"],
+  merged: ["deploy", "done"],
+};
+
+// A ticket stays in progress while any of my PRs naming it is a draft, goes to review once
+// every open one is ready, and counts as merged only when none is left open.
+export function ticketTargets(prs, login) {
+  const states = {};
+  for (const p of prs) {
+    if (p.author?.login?.toLowerCase() !== login?.toLowerCase()) continue;
+    const state =
+      p.state === "MERGED"
+        ? "merged"
+        : p.state === "OPEN"
+          ? p.isDraft
+            ? "draft"
+            : "ready"
+          : null;
+    if (state) for (const k of prKeys(p)) (states[k] ??= new Set()).add(state);
+  }
+  return Object.fromEntries(
+    Object.entries(states).map(([k, s]) => [
+      k,
+      s.has("draft") ? "draft" : s.has("ready") ? "ready" : "merged",
+    ]),
+  );
+}
+
+// Only a change in a ticket's target moves it, so a manual move sticks until its PRs change.
+export function ticketMoves(targets, previous, assigned) {
+  return Object.entries(targets)
+    .filter(([key, t]) => assigned.includes(key) && previous[key] !== t)
+    .map(([key, target]) => ({ key, target }));
+}
+
+export function syncPatterns(sync, key) {
+  const base = typeof sync === "object" ? sync : {};
+  const own = base.projects?.[key.split("-")[0]] ?? {};
+  return Object.fromEntries(
+    Object.entries(SYNC_PATTERNS).map(([s, d]) => [
+      s,
+      [own[s] ?? base[s] ?? d].flat(),
+    ]),
+  );
+}
+
+const matches = (name, pattern) =>
+  String(name ?? "")
+    .toLowerCase()
+    .includes(pattern.toLowerCase());
+
+export const inStatus = (name, patterns) =>
+  patterns.some((p) => matches(name, p));
+
+export function pickTransition(transitions, patterns) {
+  for (const p of patterns) {
+    const found = transitions.filter((t) => matches(t.name, p));
+    if (found.length) return found.length === 1 ? found[0] : null;
+  }
+  return null;
+}

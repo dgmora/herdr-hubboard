@@ -18,6 +18,11 @@ import {
   badgeFor,
   workCards,
   ticketOnlyColumn,
+  ticketTargets,
+  ticketMoves,
+  syncPatterns,
+  pickTransition,
+  inStatus,
   fillArgv,
 } from "./model.js";
 
@@ -590,4 +595,89 @@ test("bindingLabel shows the key bound to an action", () => {
   ];
   assert.equal(bindingLabel(keys, "hubboard.toggle-board"), "Cmd-Shift-B");
   assert.equal(bindingLabel(keys, "other"), undefined);
+});
+
+const authored = (title, state, isDraft = false, login = "me") => ({
+  title,
+  state,
+  isDraft,
+  author: { login },
+});
+
+test("ticketTargets combines every PR of mine that names a ticket", () => {
+  assert.deepEqual(
+    ticketTargets(
+      [
+        authored("SHOP-1 a", "OPEN", true),
+        authored("SHOP-1 b", "OPEN"),
+        authored("SHOP-2 a", "OPEN"),
+        authored("SHOP-2 b", "MERGED"),
+        authored("SHOP-3 SHOP-4", "MERGED"),
+        authored("SHOP-4 b", "CLOSED"),
+        authored("SHOP-5", "OPEN", false, "someone"),
+      ],
+      "Me",
+    ),
+    {
+      "SHOP-1": "draft",
+      "SHOP-2": "ready",
+      "SHOP-3": "merged",
+      "SHOP-4": "merged",
+    },
+  );
+});
+
+test("ticketMoves moves assigned tickets whose target changed", () => {
+  assert.deepEqual(
+    ticketMoves(
+      {
+        "SHOP-1": "ready",
+        "SHOP-2": "draft",
+        "SHOP-3": "draft",
+        "OPS-1": "ready",
+      },
+      { "SHOP-1": "draft", "SHOP-2": "draft" },
+      ["SHOP-1", "SHOP-2", "SHOP-3"],
+    ),
+    [
+      { key: "SHOP-1", target: "ready" },
+      { key: "SHOP-3", target: "draft" },
+    ],
+  );
+});
+
+test("syncPatterns layers project and global config over the defaults", () => {
+  assert.deepEqual(syncPatterns(true, "SHOP-1"), {
+    draft: ["progress"],
+    ready: ["review"],
+    merged: ["deploy", "done"],
+  });
+  const sync = {
+    merged: "Done",
+    projects: { BUG: { ready: [], merged: "Ready to Deploy" } },
+  };
+  assert.deepEqual(syncPatterns(sync, "SHOP-1").merged, ["Done"]);
+  assert.deepEqual(syncPatterns(sync, "BUG-1").ready, []);
+  assert.deepEqual(syncPatterns(sync, "BUG-1").merged, ["Ready to Deploy"]);
+});
+
+test("pickTransition takes the first pattern with a single match, ignoring case", () => {
+  const t = (name) => ({ id: name, name });
+  const cx = [
+    t("Code Review 🔍"),
+    t("Ready to Deploy 🚀"),
+    t("Done ✔️"),
+    t("Won't Do ⛔"),
+  ];
+  assert.equal(
+    pickTransition(cx, ["deploy", "done"]).name,
+    "Ready to Deploy 🚀",
+  );
+  assert.equal(pickTransition(cx, ["REVIEW"]).name, "Code Review 🔍");
+  assert.equal(
+    pickTransition([t("In Review"), t("Peer Review")], ["review"]),
+    null,
+  );
+  assert.equal(pickTransition([t("Done")], ["review"]), null);
+  assert.equal(inStatus("In Progress 🛠️", ["progress"]), true);
 });

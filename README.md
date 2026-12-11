@@ -53,6 +53,7 @@ You never need the mouse. Press `?` on the board for every key, or see [Keys](#k
   so a per-directory token (direnv, mise) is picked up there.
 - Optional, for tickets: a supported ticket system's CLI. Today that is Jira
   through the `twg` CLI, logged in to the Jira site set in `tickets.site`.
+  With `tickets.sync` on, the board also changes your tickets' status.
 
 ## Install
 
@@ -189,6 +190,7 @@ A built-in command with the same name takes precedence.
 | `github.recentDays`       | no          | How many days back review requests and merged PRs count. Default 14.                                                                                       |
 | `tickets.provider`        | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                                        |
 | `tickets.site`            | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                                   |
+| `tickets.sync`            | no          | `true`, or an object, to move your tickets as your PRs change. See [Keeping tickets in sync](#keeping-tickets-in-sync). Off by default.                    |
 | `shell`                   | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly.          |
 | `refresh.everyMinutes`    | no          | Minutes between syncs. Default 15.                                                                                                                         |
 | `refresh.onLeaveMinutes`  | no          | Minutes since the last sync after which leaving the window syncs. Default 3.                                                                               |
@@ -226,7 +228,61 @@ While that key is set, the board uses it and stops reading workspaces itself.
 Ticket systems are adapters in `mods/hubboard/tickets.js`. An adapter reports its
 `name`, fetches your open tickets (`assigned`), looks tickets up by key
 (`lookup`), colours a status (`badge`) and builds links (`url`, `commentUrl`).
-Jira is the only one so far; GitHub Issues would be another entry there.
+For ticket sync it also lists a ticket's available moves (`transitions`) and
+makes one (`transition`). Jira is the only one so far; GitHub Issues would be
+another entry there.
+
+### Keeping tickets in sync
+
+With `"sync": true` in `tickets`, the board moves your tickets as your PRs
+change. Each ticket gets one target from all your PRs that name it (in the
+branch or title):
+
+- **Draft**: any of them is an open draft. The ticket goes to _In progress_.
+- **Ready**: they are open and none is a draft. The ticket goes to review.
+- **Merged**: none is open and at least one is merged. The ticket goes to done.
+
+PRs closed without merging don't count. A PR that names two tickets counts for
+both.
+
+A ticket moves only when its target changes, so moving it by hand sticks until
+its PRs change again. Turning sync on moves nothing: the first sync only
+records where things stand. Only tickets assigned to you that aren't done move.
+
+The board picks the move by name from the moves Jira allows from the ticket's
+current status. It ignores case and matches part of the name. By default:
+
+| Target   | Matches               | Examples                    |
+| -------- | --------------------- | --------------------------- |
+| `draft`  | `progress`            | In Progress, In Progress 🛠️ |
+| `ready`  | `review`              | In Review, Code Review 🔍   |
+| `merged` | `deploy`, then `done` | Ready to Deploy 🚀, Done    |
+
+The patterns are tried in order. The first that matches a move wins, but if it
+matches more than one move the ticket stays put. A ticket already in a matching
+status, or with no matching move, also stays put. Skips and failures go to the
+log.
+
+Pass an object instead of `true` to change the patterns, globally or per
+project key. Each value is a pattern or a list of them; an empty list turns
+that move off:
+
+```json
+"tickets": {
+  "provider": "jira",
+  "site": "acme.atlassian.net",
+  "sync": {
+    "merged": "Done",
+    "projects": {
+      "OPS": { "ready": "Peer review" },
+      "BUG": { "ready": [] }
+    }
+  }
+}
+```
+
+One limit: if a ticket's only PR merges before you open its next one, the
+ticket goes to done.
 
 ## Keys
 

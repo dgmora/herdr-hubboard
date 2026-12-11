@@ -516,6 +516,51 @@ export async function jiraBulk(exec, site, keys, fields = "status,summary") {
   }
   return issues;
 }
+const CATEGORY = {
+  "To Do": "new",
+  "In Progress": "indeterminate",
+  Done: "done",
+};
+
+function twgJson(args) {
+  return [...args, "--output", "json", "--output-summary", "none"];
+}
+
+export async function jiraTransitions(exec, site, key) {
+  const r = await exec(
+    "twg",
+    twgJson(["jira", "workitem", "transition", "--id", key, "--site", site]),
+    { timeout: 15000 },
+  );
+  if (r.code !== 0) throw Error("Jira transitions lookup failed");
+  const list = JSON.parse(r.stdout).data?.transitions;
+  if (!Array.isArray(list)) throw Error("Unexpected Jira transitions response");
+  return list.map((t) => ({
+    id: t.id,
+    name: t.toName,
+    category: CATEGORY[t.category],
+  }));
+}
+
+export async function jiraTransition(exec, site, key, id) {
+  const r = await exec(
+    "twg",
+    twgJson([
+      "jira",
+      "workitem",
+      "transition",
+      "--id",
+      key,
+      "--transition-id",
+      id,
+      "--site",
+      site,
+    ]),
+    { timeout: 15000 },
+  );
+  if (r.code !== 0) throw Error("Jira transition failed");
+}
+
 export async function lookupWorktrees(
   exec,
   config,

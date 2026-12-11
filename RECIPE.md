@@ -8,7 +8,7 @@ links to the workspace whose branch matches it.
 
 **It reaches the network and runs programs**: `gh` (GitHub GraphQL API),
 the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the Jira ticket system is configured,
-`twg`. It writes a log to `~/.config/herdr-app/logs/mods.log`.
+`twg`. With `tickets.sync` on, it changes your Jira tickets' status through `twg`. It writes a log to `~/.config/herdr-app/logs/mods.log`.
 
 ![hubboard](preview.png)
 
@@ -66,16 +66,16 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
 - `sync` props: `github.orgs` (optional list), `github.cwd` (required), `github.login`,
   `github.excludedLogin`, `github.repoAliases`, `github.recentDays`,
   `refresh.everyMinutes`, `refresh.onLeaveMinutes`, `refresh.retryMinutes`, `tickets.provider`
-  (`jira`), `tickets.site`, `shell`, `demo`. `board` prop:
+  (`jira`), `tickets.site`, `tickets.sync`, `shell`, `demo`. `board` prop:
   `searchHighlight` (theme color name, default `ansi11`), `doneCount`
   (default 5).
 - `herdr`: `exec`, `shared`/`setShared`, `layout`, `run`, `agents`,
   `nextCommand`, `keys` (the tooltip shows the toggle key), `window` (platform), `theme`, `props`, `checking`, `appHome`.
 - Shared state keys `work.snapshot.v1` and `work.config.v1` are read by
   other mods; also `work.lease.v1`, `work.seen.v1`, `work.ignored.v1`,
-  `work.seenEvents.v1`, `work.paused.v1`, `work.refresh.v1`,
+  `work.seenEvents.v1`, `work.ticketSync.v1`, `work.paused.v1`, `work.refresh.v1`,
   `work.demands.v1`.
-- Programs: `gh api graphql`, `twg jira workitem query`, and `open`,
+- Programs: `gh api graphql`, `twg jira workitem query` (and `transition` with `tickets.sync`), and `open`,
   `xdg-open` or `explorer.exe` by platform. Art: `herdr.svg`.
 
 ## Watch out

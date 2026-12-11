@@ -24,6 +24,11 @@ import {
   githubRepository,
   orgsOf,
   inOrgs,
+  ticketTargets,
+  ticketMoves,
+  syncPatterns,
+  inStatus,
+  pickTransition,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -54,6 +59,7 @@ export const CONFIG = "work.config.v1";
 export const SEEN = "work.seen.v1";
 export const IGNORED = "work.ignored.v1";
 export const SEEN_EVENTS = "work.seenEvents.v1";
+export const TICKET_SYNC = "work.ticketSync.v1";
 const MINUTE = 60000;
 let failedAt = 0;
 // Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
@@ -227,6 +233,38 @@ export class WorkSync {
     if (shared(LEASE)?.owner === this.owner) setShared(LEASE, null);
     if (activeRun === this.owner) activeRun = null;
   }
+  // The first run only records each ticket's target, so turning sync on moves nothing.
+  async syncTickets(snapshot, tickets, exec) {
+    const targets = ticketTargets(snapshot.github.prs, snapshot.github.login);
+    const previous = shared(TICKET_SYNC);
+    setShared(TICKET_SYNC, targets);
+    if (!previous) return;
+    const moves = ticketMoves(targets, previous, snapshot.tickets.assigned);
+    for (const { key, target } of moves) {
+      const issue = snapshot.tickets.issues[key];
+      const patterns = syncPatterns(this.config.tickets.sync, key)[target];
+      if (!issue || !patterns.length || inStatus(issue.status?.name, patterns))
+        continue;
+      try {
+        const to = pickTransition(
+          await tickets.transitions(exec, key),
+          patterns,
+        );
+        if (!to) {
+          this.log.record("tickets.move skipped=no-match target=" + target);
+          continue;
+        }
+        await tickets.transition(exec, key, to.id);
+        snapshot.tickets.issues[key] = {
+          ...issue,
+          status: { name: to.name, statusCategory: { key: to.category } },
+        };
+        this.log.record("tickets.move ok target=" + target);
+      } catch (e) {
+        this.log.record("tickets.move error=" + failureKind(e));
+      }
+    }
+  }
   scanWorkspaces(cx) {
     if (shared(DEMANDS) || this.scanning) return;
     const now = Date.now();
@@ -390,6 +428,15 @@ export class WorkSync {
           }
         };
         await Promise.all([ghTask(), ticketsTask()]);
+        if (
+          tickets &&
+          this.config.tickets.sync &&
+          ghDue &&
+          snapshot.github.login &&
+          !snapshot.github.error &&
+          !snapshot.tickets.error
+        )
+          await this.syncTickets(snapshot, tickets, ticketsExec);
         const keep = new Set(demands.map((d) => d.key));
         for (const key of Object.keys(snapshot.workspacePrs))
           if (!keep.has(key)) delete snapshot.workspacePrs[key];
