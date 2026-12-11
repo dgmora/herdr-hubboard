@@ -1042,6 +1042,7 @@ export class WorkBoard {
     }
     if (this.pendingG && ["g", "p", "t", "s"].includes(k)) {
       this.pendingG = false;
+      this.refresh(cx);
       this.act(
         { g: "edge", p: "browserPR", t: "browserTicket", s: "space" }[k],
         "g" + k,

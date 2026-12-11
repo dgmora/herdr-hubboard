@@ -151,8 +151,8 @@ instead of calling any CLI, to try the board or take screenshots.
 
 A card links to a workspace when the workspace is on the PR's branch in the PR's repository. The board
 reads each workspace's branch from Herdr and its repository from `git remote get-url origin`, so any
-branch name works. A ticket links through the first key-shaped word in the branch name (`ENG-123`),
-wherever it appears: `ENG-123-fix`, `feature/eng-123` and `chore/ENG-123/title` all work.
+branch name works. A ticket links through the first key-shaped word in the branch name (`SHOP-123`),
+wherever it appears: `SHOP-123-fix`, `feature/shop-123` and `chore/SHOP-123/title` all work.
 
 Another mod can take over this step, for example to use its own branch rules. Publish an array to the
 Herdr shared state key `work.demands.v1`, one entry per workspace:
@@ -160,13 +160,13 @@ Herdr shared state key `work.demands.v1`, one entry per workspace:
 ```js
 setShared("work.demands.v1", [
   {
-    key: '["acme/api","eng-123-fix"]', // unique per repository and branch
+    key: '["acme/api","shop-123-fix"]', // unique per repository and branch
     space: "space-id", // the Herdr space to jump to
     repository: "acme/api", // GitHub owner/repo
-    branch: "eng-123-fix",
+    branch: "shop-123-fix",
     cwd: "/src/api", // folder the `gh` fallback lookup runs in
     on: null, // machine name, null for this computer
-    ticket: "ENG-123", // optional; read from the branch when left out
+    ticket: "SHOP-123", // optional; read from the branch when left out
   },
 ]);
 ```

@@ -9,9 +9,9 @@ test("ticketSystem picks the configured provider", () => {
     tickets: { provider: "jira", site: "acme.atlassian.net" },
   });
   assert.equal(jira.name, "Jira");
-  assert.equal(jira.url("ENG-1"), "https://acme.atlassian.net/browse/ENG-1");
+  assert.equal(jira.url("SHOP-1"), "https://acme.atlassian.net/browse/SHOP-1");
   assert.equal(
-    jira.commentUrl("ENG-1", "7"),
-    "https://acme.atlassian.net/browse/ENG-1?focusedCommentId=7",
+    jira.commentUrl("SHOP-1", "7"),
+    "https://acme.atlassian.net/browse/SHOP-1?focusedCommentId=7",
   );
 });

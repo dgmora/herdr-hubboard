@@ -37,10 +37,10 @@ test("localWorkspaces falls back to the space folder and skips unknown repos", (
 
 test("withTickets reads a key from any branch shape and keeps a published one", () => {
   const keys = withTickets([
-    { branch: "eng-12-fix" },
-    { branch: "feature/ENG-34/title" },
+    { branch: "shop-12-fix" },
+    { branch: "feature/SHOP-34/title" },
     { branch: "no-ticket" },
     { branch: "x", ticket: "OPS-1" },
   ]).map((w) => w.ticket);
-  assert.deepEqual(keys, ["ENG-12", "ENG-34", null, "OPS-1"]);
+  assert.deepEqual(keys, ["SHOP-12", "SHOP-34", null, "OPS-1"]);
 });

@@ -318,7 +318,7 @@ test("Jira pagination and rich text", () => {
   assert.equal(
     jiraPage({
       data: {
-        issues: [{ key: "ENG-1", summary: "x", status: { name: "To Do" } }],
+        issues: [{ key: "SHOP-1", summary: "x", status: { name: "To Do" } }],
         pageInfo: { hasNextPage: true, endCursor: "next" },
       },
     }).next,
@@ -337,7 +337,7 @@ test("Jira pagination and rich text", () => {
 });
 
 test("incomplete Jira rows do not clear a good snapshot", () => {
-  assert.throws(() => jiraPage({ data: { issues: [{ key: "ENG-1" }] } }));
+  assert.throws(() => jiraPage({ data: { issues: [{ key: "SHOP-1" }] } }));
 });
 test("multiple reviewers retain independent responsibility", () => {
   const multiple = {
@@ -379,14 +379,14 @@ test("matched ticket is not a missing sidebar lookup", () => {
     snapshot = {
       workspacePrs: { x: { checked: now } },
       workspaceTickets: {},
-      tickets: { issues: { "ENG-1": { key: "ENG-1" } } },
+      tickets: { issues: { "SHOP-1": { key: "SHOP-1" } } },
     };
   assert.equal(
-    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "ENG-1" }], now, 300000),
+    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "SHOP-1" }], now, 300000),
     false,
   );
   assert.equal(
-    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "ENG-2" }], now, 300000),
+    workspaceRefreshDue(snapshot, [{ key: "x", ticket: "SHOP-2" }], now, 300000),
     true,
   );
   assert.equal(

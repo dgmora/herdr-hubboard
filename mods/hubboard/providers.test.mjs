@@ -19,7 +19,7 @@ const empty = { nodes: [], pageInfo: { hasNextPage: false }, issueCount: 0 };
 const pr = {
   id: "P1",
   number: 1,
-  title: "ENG-1 Test",
+  title: "SHOP-1 Test",
   url: "https://github.com/work-org/api/pull/1",
   state: "OPEN",
   author: { login: "work-user" },
@@ -345,7 +345,7 @@ test("Jira cursor pagination", async () => {
         data: {
           issues: [
             {
-              key: second ? "ENG-2" : "ENG-1",
+              key: second ? "SHOP-2" : "SHOP-1",
               summary: "ticket",
               status: { name: "To Do" },
             },
@@ -359,7 +359,7 @@ test("Jira cursor pagination", async () => {
   assert.equal(calls.length, 2);
   assert.deepEqual(
     issues.map((i) => i.key),
-    ["ENG-1", "ENG-2"],
+    ["SHOP-1", "SHOP-2"],
   );
 });
 
