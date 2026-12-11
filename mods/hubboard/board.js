@@ -911,7 +911,7 @@ export class WorkBoard {
   }
   attentionToggle(t, count) {
     const on = this.actionOnly,
-      color = t.ansi11,
+      color = t.blocked,
       bg = on ? mix(t.chrome, color, 0.16) : t.chrome;
     const action = (_e, cx) => this.act("attention", null, cx);
     return this.hintable(
