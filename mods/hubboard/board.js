@@ -22,6 +22,8 @@ import {
   focused,
   settings,
   panes,
+  keys,
+  window,
 } from "herdr";
 import {
   age,
@@ -30,6 +32,8 @@ import {
   ticketOnlyColumn,
   eventId,
   workCards,
+  openCommand,
+  bindingLabel,
 } from "./model.js";
 import { ticketSystem } from "./tickets.js";
 import {
@@ -424,7 +428,7 @@ function highlight(text, query, current, t) {
 function openURL(url, cx) {
   if (typeof url !== "string" || !/^https:\/\/[^\s]+$/.test(url)) return;
   cx.spawn(async () => {
-    await exec("/usr/bin/open", [url]);
+    await exec(...openCommand(window()?.platform, url));
   });
 }
 const BADGE_TONE = {
@@ -525,6 +529,12 @@ function workspacesIcon(t, space, bg) {
     );
 }
 
+const toggleHint = () => {
+  const key = bindingLabel(keys(), "hubboard.toggle-board");
+  return key ? " · " + key : "";
+};
+const recentDays = () => shared(CONFIG)?.github?.recentDays ?? 14;
+
 export function nav() {
   const t = theme(),
     selected = boardShown(),
@@ -567,7 +577,7 @@ export function nav() {
       tab(
         "work-view-workspaces",
         !selected,
-        "Workspaces · Cmd-Shift-B",
+        "Workspaces" + toggleHint(),
         "›_",
         "Workspaces",
         () => showBoard(false),
@@ -577,7 +587,7 @@ export function nav() {
       tab(
         "work-view-board",
         selected,
-        "Work board · Cmd-Shift-B",
+        "Work board" + toggleHint(),
         "▦",
         "Board",
         () => showBoard(true),
@@ -659,6 +669,7 @@ export class WorkBoard {
   init(config, cx) {
     this.config = config;
     searchTone = config?.searchHighlight ?? searchTone;
+    this.doneCount = config?.doneCount ?? 5;
     this.section = "All";
     this.actionOnly = false;
     this.showReviewed = false;
@@ -1699,7 +1710,7 @@ export class WorkBoard {
       ...groups.map((g) =>
         g.col === "Reported"
           ? "work-reported-more"
-          : g.col === "Done" && this.doneTotal > 5
+          : g.col === "Done" && this.doneTotal > this.doneCount
             ? "work-done-more"
             : null,
       ),
@@ -1756,13 +1767,12 @@ export class WorkBoard {
       .child(heading)
       .child(row);
   }
-  // Newest first: five, or everything merged in the last two weeks once expanded.
   done(items) {
     const recent = items.toSorted((a, b) =>
       b.data.mergedAt.localeCompare(a.data.mergedAt),
     );
     this.doneTotal = recent.length;
-    return this.showAllDone ? recent : recent.slice(0, 5);
+    return this.showAllDone ? recent : recent.slice(0, this.doneCount);
   }
   setIgnoredShown(show, cx) {
     this.showIgnored = show;
@@ -1874,7 +1884,11 @@ export class WorkBoard {
             "work-done-more",
             this.showAllDone
               ? "Show fewer"
-              : "Show " + (this.doneTotal - 5) + " more from the last 2 weeks",
+              : "Show " +
+                  (this.doneTotal - this.doneCount) +
+                  " more from the last " +
+                  recentDays() +
+                  " days",
           )
         : col === "Reported"
           ? moreLink(
@@ -2487,7 +2501,12 @@ export class WorkBoard {
               "Open log",
               (_e, cx) =>
                 cx.spawn(async () => {
-                  await exec("/usr/bin/open", [appHome() + "/logs/mods.log"]);
+                  await exec(
+                    ...openCommand(
+                      window()?.platform,
+                      appHome() + "/logs/mods.log",
+                    ),
+                  );
                 }),
               t,
             ),

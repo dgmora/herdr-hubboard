@@ -41,9 +41,7 @@ export const CONFIG = "work.config.v1";
 export const SEEN = "work.seen.v1";
 export const IGNORED = "work.ignored.v1";
 export const SEEN_EVENTS = "work.seenEvents.v1";
-const INTERVAL = 900000,
-  ON_BLUR = 180000,
-  RETRY = 60000;
+const MINUTE = 60000;
 let failedAt = 0;
 // Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
 const LEASE_MS = 90000;
@@ -63,6 +61,7 @@ export function scopeFor(config) {
     config?.github?.cwd,
     config?.github?.login ?? null,
     config?.github?.excludedLogin ?? null,
+    config?.github?.recentDays ?? null,
     config?.tickets?.provider ?? null,
     config?.tickets?.site ?? null,
   ]);
@@ -83,6 +82,7 @@ export function showBoard(show) {
 export function boardCards(snapshot) {
   const login = snapshot?.github?.login,
     teams = snapshot?.github?.teams ?? [];
+  const days = shared(CONFIG)?.github?.recentDays;
   const prs = snapshot?.github?.prs ?? [];
   const seen = shared(SEEN) ?? {},
     dismissed = shared(SEEN_EVENTS) ?? {},
@@ -97,7 +97,14 @@ export function boardCards(snapshot) {
           mine.push({ ...p, ...classifyAuthor(p), events: [] });
         continue;
       }
-      const events = unseenEvents(p, login, teams, seen[p.id], dismissed[p.id]);
+      const events = unseenEvents(
+        p,
+        login,
+        teams,
+        seen[p.id],
+        dismissed[p.id],
+        days,
+      );
       if (author) {
         const c = classifyAuthor(p);
         mine.push({
@@ -110,7 +117,7 @@ export function boardCards(snapshot) {
           }),
         });
       } else {
-        let c = classifyReviewer(p, login, teams);
+        let c = classifyReviewer(p, login, teams, days);
         const involved =
           p.viewerLatestReview?.submittedAt ||
           p.activity?.global.some((e) => e.who === login.toLowerCase());
@@ -176,6 +183,10 @@ function workContext(d, config) {
 export class WorkSync {
   init(config, cx) {
     this.config = config;
+    const r = config.refresh ?? {};
+    this.every = (r.everyMinutes ?? 15) * MINUTE;
+    this.onLeave = (r.onLeaveMinutes ?? 3) * MINUTE;
+    this.retry = (r.retryMinutes ?? 1) * MINUTE;
     this.scope = scopeFor(config);
     this.owner = String(Date.now()) + "-" + String(Math.random());
     this.lastActive = window()?.active;
@@ -216,19 +227,19 @@ export class WorkSync {
     // Leaving the window is a good moment to refresh: the data is fresh on return.
     const onBlur = !w.active && this.lastActive;
     this.lastActive = w.active;
-    const wait = onBlur ? ON_BLUR : INTERVAL;
+    const wait = onBlur ? this.onLeave : this.every;
     const ghDue = refreshDue(current.github, now, wait, manual);
     const tickets = ticketSystem(this.config);
     const ticketsDue =
       !!tickets && refreshDue(current.tickets, now, wait, manual);
-    const linksDue = workspaceRefreshDue(current, demands, now, INTERVAL);
+    const linksDue = workspaceRefreshDue(current, demands, now, this.every);
     const lease = shared(LEASE);
     if (activeRun === this.owner && lease?.owner === this.owner) {
       setShared(LEASE, { owner: this.owner, expires: now + LEASE_MS });
       return;
     }
     if (!ghDue && !ticketsDue && !linksDue) return;
-    if (!manual && now - failedAt < RETRY) return;
+    if (!manual && now - failedAt < this.retry) return;
     if (activeRun || (lease?.expires > now && lease.owner !== this.owner))
       return;
     activeRun = this.owner;
@@ -337,7 +348,7 @@ export class WorkSync {
             !snapshot.tickets.issues[k] &&
             (manual ||
               ticketsDue ||
-              refreshDue(snapshot.workspaceTickets[k], now, INTERVAL)),
+              refreshDue(snapshot.workspaceTickets[k], now, this.every)),
         );
         const links = async () => {
           const dueWork = [],
@@ -365,7 +376,9 @@ export class WorkSync {
                     snapshot.github.teams,
                     shared(SEEN)?.[match.id],
                     shared(SEEN_EVENTS)?.[match.id],
+                    this.config.github.recentDays,
                   ),
+                  this.config.github.recentDays,
                 ),
                 checked: now,
                 stale: !!snapshot.github.error,
@@ -373,7 +386,7 @@ export class WorkSync {
               continue;
             }
             const old = snapshot.workspacePrs[d.key];
-            if (!refreshDue(old, now, INTERVAL, manual)) continue;
+            if (!refreshDue(old, now, this.every, manual)) continue;
             if (isWork) {
               if (snapshot.github.login && !snapshot.github.error)
                 dueWork.push(d);

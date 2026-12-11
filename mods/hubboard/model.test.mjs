@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  openCommand,
+  bindingLabel,
   fuzzyFilter,
   classifyAuthor,
   classifyReviewer,
@@ -555,4 +557,18 @@ test("a pull request in the merge queue is merging even with reviews still reque
     column: "Ready to merge",
     reasons: ["Merging"],
   });
+});
+
+test("openCommand picks the system opener", () => {
+  assert.deepEqual(openCommand("linux", "u"), ["xdg-open", ["u"]]);
+  assert.deepEqual(openCommand("macos", "u"), ["/usr/bin/open", ["u"]]);
+  assert.deepEqual(openCommand("windows", "u"), ["explorer.exe", ["u"]]);
+});
+
+test("bindingLabel shows the key bound to an action", () => {
+  const keys = [
+    { section: "global", keys: "cmd-shift-b", action: "hubboard.toggle-board" },
+  ];
+  assert.equal(bindingLabel(keys, "hubboard.toggle-board"), "Cmd-Shift-B");
+  assert.equal(bindingLabel(keys, "other"), undefined);
 });

@@ -168,7 +168,7 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
   // review-requested includes team requests; only recent ones can count (see requestedFromMe).
   const day = (days) =>
     new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-  const since = day(14);
+  const since = day(config.recentDays ?? 14);
   const pending = {
     authored: { query: common + "author:" + login, fields: MERGE },
     reviewing: { query: common + "review-involves:" + login, fields: "" },
@@ -183,7 +183,7 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
         " author:" +
         login +
         " merged:>=" +
-        day(14),
+        since,
       fields: "",
     },
   };
@@ -284,7 +284,7 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
         pr.latestOpinionatedReviews?.nodes?.some(
           (r) => r.author?.login?.toLowerCase() === login.toLowerCase(),
         ) ||
-        requestedFromMe(pr, login, teams)
+        requestedFromMe(pr, login, teams, Date.now(), config.recentDays)
       )
         items.set(pr.id, pr);
     }
@@ -547,7 +547,7 @@ export async function lookupWorktrees(
       if (open.length > 1) return;
       const p = open[0] ?? matches[0];
       const badge = p
-        ? { url: p.url, ...badgeFor(p, login, teams) }
+        ? { url: p.url, ...badgeFor(p, login, teams, [], config.recentDays) }
         : { url: null };
       for (const key of d.keys) found[key] = badge;
     });

@@ -117,15 +117,20 @@ export function classifyAuthor(p) {
   );
 }
 
-const TEAM_REQUEST_WINDOW = 14 * 86400000;
 // Team requests count only while recent and unapproved: a team can have dozens of stale requests open,
 // and one teammate approving is enough.
-export function requestedFromMe(p, login, teams = [], now = Date.now()) {
+export function requestedFromMe(
+  p,
+  login,
+  teams = [],
+  now = Date.now(),
+  days = 14,
+) {
   const mine = new Set(teams.map((t) => t.toLowerCase()));
   const recent =
     p.reviewDecision !== "APPROVED" &&
     now - Date.parse(p.activity?.requestedAt ?? p.updatedAt ?? 0) <
-      TEAM_REQUEST_WINDOW;
+      days * 86400000;
   return (p.reviewRequests?.nodes ?? []).some(
     ({ requestedReviewer: r }) =>
       r?.login?.toLowerCase() === login.toLowerCase() ||
@@ -133,13 +138,13 @@ export function requestedFromMe(p, login, teams = [], now = Date.now()) {
   );
 }
 
-export function classifyReviewer(p, login, teams = []) {
+export function classifyReviewer(p, login, teams = [], days = 14) {
   if (
     p.state !== "OPEN" ||
     p.author?.login?.toLowerCase() === login.toLowerCase()
   )
     return null;
-  const requested = requestedFromMe(p, login, teams);
+  const requested = requestedFromMe(p, login, teams, Date.now(), days);
   const latest = p.viewerLatestReview;
   const submitted = latest?.submittedAt && latest.state !== "PENDING";
   const opinion = (p.latestOpinionatedReviews?.nodes ?? []).find(
@@ -165,7 +170,7 @@ export function classifyReviewer(p, login, teams = []) {
 
 // What in a PR is waiting for me. Each event carries the time it happened, so marking a PR
 // seen at a time hides everything up to it and anything newer brings the card back.
-export function prEvents(p, login, teams = []) {
+export function prEvents(p, login, teams = [], days = 14) {
   const a = p.activity;
   if (!a || p.state !== "OPEN") return [];
   const me = login.toLowerCase(),
@@ -184,7 +189,7 @@ export function prEvents(p, login, teams = []) {
   if (
     !author &&
     !p.isDraft &&
-    requestedFromMe(p, login, teams) &&
+    requestedFromMe(p, login, teams, Date.now(), days) &&
     lastMine <= (a.requestedAt ?? "")
   )
     events.push({
@@ -208,8 +213,15 @@ export function prEvents(p, login, teams = []) {
 }
 export const eventId = (e) => e.url ?? e.kind + "@" + e.at;
 // seenAt hides everything up to a time; dismissed hides single events by id.
-export function unseenEvents(p, login, teams, seenAt, dismissed = []) {
-  return prEvents(p, login, teams).filter(
+export function unseenEvents(
+  p,
+  login,
+  teams,
+  seenAt,
+  dismissed = [],
+  days = 14,
+) {
+  return prEvents(p, login, teams, days).filter(
     (e) => (!seenAt || e.at > seenAt) && !dismissed.includes(eventId(e)),
   );
 }
@@ -253,11 +265,13 @@ export function matchingPR(prs, repo, branch) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-export function badgeFor(pr, viewer, teams = [], events = []) {
+export function badgeFor(pr, viewer, teams = [], events = [], days = 14) {
   if (pr.state === "MERGED") return { color: "purple", status: "Merged" };
   if (pr.state === "CLOSED") return { color: "gray", status: "Closed" };
   const mine = pr.author?.login?.toLowerCase() === viewer?.toLowerCase();
-  let a = mine ? classifyAuthor(pr) : classifyReviewer(pr, viewer ?? "", teams);
+  let a = mine
+    ? classifyAuthor(pr)
+    : classifyReviewer(pr, viewer ?? "", teams, days);
   if (mine && events.length)
     a = {
       column: "Needs me",
@@ -552,4 +566,16 @@ export function workCards(prs, issues) {
     ...cards,
     ...issues.filter((i) => !paired.has(i.key)).map((ticket) => ({ ticket })),
   ];
+}
+
+export function openCommand(platform, target) {
+  if (platform === "linux") return ["xdg-open", [target]];
+  if (platform === "windows") return ["explorer.exe", [target]];
+  return ["/usr/bin/open", [target]];
+}
+
+export function bindingLabel(keys, action) {
+  return keys
+    .find((b) => b.action === action)
+    ?.keys.replace(/(^|-)(\w)/g, (_m, sep, c) => sep + c.toUpperCase());
 }

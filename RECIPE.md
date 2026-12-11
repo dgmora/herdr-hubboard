@@ -7,7 +7,7 @@ waiting on your review, and optionally your Jira tickets by status. Each card
 links to the workspace whose branch matches it.
 
 **It reaches the network and runs programs**: `gh` (GitHub GraphQL API),
-`/usr/bin/open` for links and, when the Jira ticket system is configured,
+the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the Jira ticket system is configured,
 `twg`. It writes a log to `~/.config/herdr-app/logs/mods.log`.
 
 ![hubboard](preview.png)
@@ -22,7 +22,7 @@ links to the workspace whose branch matches it.
 - **Board** (`board` block, fills the workspace area): sections _My work_,
   _Reviews_ and, with tickets, _Tickets_, each a row of columns with cards.
   - My work: _To do_, _Reported_ (collapsed under To do), _In progress_,
-    _Needs me_, _Waiting_, _Ready to merge_, _Done_ (five newest merged,
+    _Needs me_, _Waiting_, _Ready to merge_, _Done_ (`doneCount` newest merged,
     stacked under Ready to merge), _Blocked / unknown_.
   - Reviews: _To review_, _To re-review_, _Waiting on author_, _Ignored_,
     _Reviewed_, _Unknown_.
@@ -50,8 +50,9 @@ links to the workspace whose branch matches it.
   `noh`, `sync`, `syncPause`, `syncResume`, `help`), Esc closes.
 - `hubboard.toggle-board` (palette: _Toggle work board_, default
   `cmd-shift-b`) flips the stack.
-- Sync runs every 15 minutes, 3 minutes after the window loses focus, and
-  retries after 1 minute on failure. Several windows share one sync through
+- Sync runs every 15 minutes, when the window loses focus if the last sync
+  is 3 minutes old, and retries after 1 minute on failure (all set by
+  `refresh`). Several windows share one sync through
   a lease. A PR re-enters _Needs me_ when a review, comment or request lands
   after you last looked.
 
@@ -63,11 +64,13 @@ links to the workspace whose branch matches it.
   content and a block with id `hubboard-board`; switching uses
   `layout.select {stack, child}`. The sidebar node must have id `sidebar`.
 - `sync` props: `github.org`, `github.cwd` (required), `github.login`,
-  `github.excludedLogin`, `github.repoAliases`, `tickets.provider`
+  `github.excludedLogin`, `github.repoAliases`, `github.recentDays`,
+  `refresh.everyMinutes`, `refresh.onLeaveMinutes`, `refresh.retryMinutes`, `tickets.provider`
   (`jira`), `tickets.site`, `shell`, `demo`. `board` prop:
-  `searchHighlight` (theme color name, default `ansi11`).
+  `searchHighlight` (theme color name, default `ansi11`), `doneCount`
+  (default 5).
 - `herdr`: `exec`, `shared`/`setShared`, `layout`, `run`, `agents`,
-  `nextCommand`, `theme`, `props`, `checking`, `appHome`.
+  `nextCommand`, `keys` (the tooltip shows the toggle key), `window` (platform), `theme`, `props`, `checking`, `appHome`.
 - Shared state keys `work.snapshot.v1` and `work.config.v1` are read by
   other mods; also `work.lease.v1`, `work.seen.v1`, `work.ignored.v1`,
   `work.seenEvents.v1`, `work.paused.v1`, `work.refresh.v1`,
@@ -78,11 +81,10 @@ links to the workspace whose branch matches it.
 
 - Run no IO while `checking()` is true.
 - `layout()` is stale inside async tasks; track the shown view in render.
-- Review requests count only from the last 14 days; search pages stop at 25
+- Review requests and merged PRs count from the last `recentDays` (14); search pages stop at 25
   and Jira at 100 issues per page.
 - Never log tokens, queries or payloads; reduce failures to a kind.
 - `gh` and `twg` often need the login shell's `PATH`; set `shell`.
-- Links open with `/usr/bin/open`, so it is macOS only.
 
 ## Done when
 

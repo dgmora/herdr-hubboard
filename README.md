@@ -105,18 +105,24 @@ instead of calling any CLI, to try the board or take screenshots.
 
 `searchHighlight` on the `board` block names the theme color that marks search matches, such as `"ansi13"` or `"accent"`. It defaults to `ansi11`.
 
+`doneCount` sets how many merged PRs _Done_ shows before _Show more_. It defaults to 5.
+
 ### Configuration (`sync` props)
 
-| Prop                   | Required    | Meaning                                                                                                                                           |
-| ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github.org`           | yes         | Organization whose PRs the board shows. You must be a member.                                                                                     |
-| `github.cwd`           | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
-| `github.excludedLogin` | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
-| `github.login`         | no          | The only login the board may use.                                                                                                                 |
-| `github.repoAliases`   | no          | Short names shown on cards instead of `owner/repo`.                                                                                               |
-| `tickets.provider`     | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                               |
-| `tickets.site`         | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                          |
-| `shell`                | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
+| Prop                     | Required    | Meaning                                                                                                                                           |
+| ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github.org`             | yes         | Organization whose PRs the board shows. You must be a member.                                                                                     |
+| `github.cwd`             | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
+| `github.excludedLogin`   | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
+| `github.login`           | no          | The only login the board may use.                                                                                                                 |
+| `github.repoAliases`     | no          | Short names shown on cards instead of `owner/repo`.                                                                                               |
+| `github.recentDays`      | no          | How many days back review requests and merged PRs count. Default 14.                                                                              |
+| `tickets.provider`       | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                               |
+| `tickets.site`           | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                          |
+| `shell`                  | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
+| `refresh.everyMinutes`   | no          | Minutes between syncs. Default 15.                                                                                                                |
+| `refresh.onLeaveMinutes` | no          | Minutes since the last sync after which leaving the window syncs. Default 3.                                                                      |
+| `refresh.retryMinutes`   | no          | Minutes to wait after a failed sync. Default 1.                                                                                                   |
 
 Ticket keys are read from branch names, for example `feature/ENG-123/title`.
 
@@ -161,7 +167,7 @@ On the board, press `?` for the full list:
 
 ## Syncing and logs
 
-The board syncs every few minutes and when you leave the Herdr window. Several
+The board syncs every 15 minutes and when you leave the Herdr window (see `refresh`). Several
 windows share one sync. Request timings, sanitized failures and sync summaries
 go to `~/.config/herdr-app/logs/mods.log` (one rotated backup). Counts are CLI
 invocations, not HTTP requests. Tokens, queries and payloads are never logged.
