@@ -1,4 +1,4 @@
-import { div, svg, image } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import {
   h_flex,
   v_flex,
@@ -613,6 +613,20 @@ export function nav() {
     );
 }
 
+// One retained view per card, so moving the selection redraws two cards instead of the whole board.
+// Props hold plain data, so a card finds its board through this registry.
+const boards = new Map();
+let nextBoard = 0;
+class CardView extends View {
+  init(props) {
+    this.board = props.board;
+    this.id = props.id;
+  }
+  render() {
+    return boards.get(this.board)?.cardElement(this.id) ?? div();
+  }
+}
+
 export class WorkBoard {
   init(config, cx) {
     this.config = config;
@@ -644,7 +658,7 @@ export class WorkBoard {
           this.compBase = this.input.value();
           this.compIdx = -1;
         }
-        cx.notify();
+        this.refresh(cx);
         return;
       }
       if (this.cmd !== "/") return;
@@ -653,7 +667,7 @@ export class WorkBoard {
       this.selected = this.searchOrigin;
       this.stepMatch(1, cx);
       if (!this.hits().length) this.selected = this.searchOrigin;
-      cx.notify();
+      this.refresh(cx);
     });
     // The field may eat Escape by blurring itself: treat losing focus as cancel.
     this.input.on("blur", (_e, cx) => {
@@ -670,12 +684,18 @@ export class WorkBoard {
       } else if (this.query) this.cue(cx);
     });
     this.heights = new Map();
+    this.cardViews = new Map();
+    this.boardId = nextBoard++;
+    boards.set(this.boardId, this);
+    this.cardInputs = new Map();
+    this.pendingCards = new Set();
     this.detailScroll = ScrollHandle.new();
     this.mainScroll = ScrollHandle.new();
     // Handles cannot be made during render; columns borrow one each, in drawing order.
     // Focus cannot move during render, so watch for the board appearing.
     if (!checking())
       cx.timer.every(250, (cx) => {
+        this.syncCards(cx);
         const shown = boardShown();
         const space = focused()?.space;
         if (shown && this.wasShown && space !== this.space) showBoard(false);
@@ -685,7 +705,7 @@ export class WorkBoard {
           this.focus.focus();
         if (shown && !this.wasShown) {
           this.selectFirst = true;
-          cx.notify();
+          this.refresh(cx);
         } else if (shown && this.selectFirst && this.visible().length) {
           // Groups are filled while rendering, so the pick waits a tick.
           this.selectFirst = false;
@@ -694,7 +714,7 @@ export class WorkBoard {
             this.detail = null;
           }
           this.reveal(this.selected);
-          cx.notify();
+          this.refresh(cx);
         }
         this.helpClosed = helpClosed;
         if (!shown && shared(AGENT_PICK)) setShared(AGENT_PICK, null);
@@ -702,6 +722,8 @@ export class WorkBoard {
       });
   }
   close() {
+    for (const view of this.cardViews.values()) view.release();
+    boards.delete(this.boardId);
     this.input?.release();
     this.focus?.release();
     this.detailScroll?.release();
@@ -714,7 +736,7 @@ export class WorkBoard {
     this.detailEvent = null;
     this.input.blur();
     this.focus.focus();
-    cx.notify();
+    this.refresh(cx);
   }
   // Stamps or clears the PR in a per-PR map, dropping PRs that are no longer open.
   // Selects the card's neighbour, since the card is about to move to another column.
@@ -748,7 +770,7 @@ export class WorkBoard {
       ...Object.fromEntries(kept),
       ...(on && { [item.data.id]: new Date().toISOString() }),
     });
-    cx.notify();
+    this.refresh(cx);
   }
   // Hides one comment; the PR keeps waiting while others remain.
   dismissEvent(event, cx) {
@@ -764,7 +786,7 @@ export class WorkBoard {
     setShared(SEEN_EVENTS, all);
     const left = (this.detailEvents?.length ?? 1) - 1;
     this.detailEvent = left ? Math.min(this.detailEvent, left - 1) : null;
-    cx.notify();
+    this.refresh(cx);
   }
   toggleIgnored(item, cx) {
     const on = item?.data.column !== "Ignored";
@@ -808,7 +830,7 @@ export class WorkBoard {
             : items.length - 1
           : (at + delta + items.length) % items.length
       ].id;
-    cx.notify();
+    this.refresh(cx);
   }
   reveal(id) {
     const groups = this.groups ?? [];
@@ -836,7 +858,7 @@ export class WorkBoard {
       (g, i) => sections[i] === title && g.length,
     )[0].id;
     this.reveal(this.selected);
-    cx.notify();
+    this.refresh(cx);
   }
   cue(cx) {
     this.flash = this.selected;
@@ -844,23 +866,23 @@ export class WorkBoard {
     cx.timer.after(1200, (cx) => {
       if (this.flash === id) {
         this.flash = null;
-        cx.notify();
+        this.refresh(cx);
       }
     });
   }
   blink(id, cx) {
     this.yanked = id;
-    cx.notify();
+    this.refresh(cx);
     cx.timer.after(80, (cx) => {
       if (this.yanked === id) {
         this.yanked = null;
-        cx.notify();
+        this.refresh(cx);
       }
     });
   }
   clearSearch(cx) {
     this.query = "";
-    cx.notify();
+    this.refresh(cx);
   }
   openCmd(kind, cx) {
     this.cmd = kind;
@@ -871,7 +893,7 @@ export class WorkBoard {
     this.compIdx = -1;
     this.input.set_value("");
     this.input.focus();
-    cx.notify();
+    this.refresh(cx);
   }
   closeCmd(cx, cancel) {
     if (cancel && this.cmd === "/") {
@@ -881,7 +903,7 @@ export class WorkBoard {
     this.cmd = null;
     this.input.blur();
     this.focus.focus();
-    cx.notify();
+    this.refresh(cx);
   }
   completions() {
     return fuzzyFilter(this.compBase ?? "", COMMAND_NAMES);
@@ -895,7 +917,7 @@ export class WorkBoard {
     this.input.set_value(
       this.compIdx < 0 ? this.compBase : list[this.compIdx].name,
     );
-    cx.notify();
+    this.refresh(cx);
   }
   runCommand(command, cx) {
     const name = COMMAND_NAMES.find(
@@ -904,7 +926,7 @@ export class WorkBoard {
       action = COMMAND_ACTION.get(name);
     if (action) this.act(action, name, cx);
     else if (command) this.message = "Not an editor command: " + command;
-    cx.notify();
+    this.refresh(cx);
   }
   openAgent() {
     const agent = agents().find((a) => a.address === shared(AGENT_PICK));
@@ -928,12 +950,12 @@ export class WorkBoard {
       delta > 0 ? (ahead[0] ?? hits[0]) : (ahead.at(-1) ?? hits.at(-1))
     ).id;
     this.reveal(this.selected);
-    cx.notify();
+    this.refresh(cx);
   }
   key(k, ch, cx) {
     if (this.message) {
       this.message = null;
-      cx.notify();
+      this.refresh(cx);
     }
     if (shared(AGENT_PICK)) {
       if (k === "enter") {
@@ -956,17 +978,17 @@ export class WorkBoard {
     }
     if (this.pendingG && ["backspace", "escape"].includes(k)) {
       this.pendingG = false;
-      cx.notify();
+      this.refresh(cx);
       return true;
     }
     const hadG = this.pendingG;
     this.pendingG = k === "g";
-    if (this.pendingG || hadG) cx.notify();
+    if (this.pendingG || hadG) this.refresh(cx);
     if (this.pendingG) return true;
     // Punctuation arrives with layout-specific modifiers; match it by the character it types.
     const action = KEY_ACTION.get(["/", ":", "?", "$"].includes(ch) ? ch : k);
     if (!action) return false;
-    cx.notify();
+    this.refresh(cx);
     this.act(action, k, cx);
     return true;
   }
@@ -1044,7 +1066,7 @@ export class WorkBoard {
         if (!this.detail) break;
         this.detailTab = this.detailTab === "ticket" ? "pr" : "ticket";
         this.detailEvent = null;
-        cx.notify();
+        this.refresh(cx);
         break;
       case "seen":
         this.mark(SEEN, item, true, cx);
@@ -1059,7 +1081,7 @@ export class WorkBoard {
       case "hints":
         this.hinting = true;
         this.hintTyped = "";
-        cx.notify();
+        this.refresh(cx);
         break;
       case "search":
         this.openCmd("/", cx);
@@ -1085,7 +1107,7 @@ export class WorkBoard {
         break;
       case "attention":
         this.actionOnly = !this.actionOnly;
-        cx.notify();
+        this.refresh(cx);
         break;
       case "help":
         openOverlay({
@@ -1105,7 +1127,7 @@ export class WorkBoard {
       case "escape":
         if (this.query) this.query = "";
         else if (this.detail) this.detail = null;
-        cx.notify();
+        this.refresh(cx);
         break;
     }
   }
@@ -1115,7 +1137,7 @@ export class WorkBoard {
     if (shift) k = k.slice(6);
     if (k === "escape" || !HINT_KEYS.includes(k) || k.length !== 1) {
       this.hinting = false;
-      cx.notify();
+      this.refresh(cx);
       return;
     }
     this.hintTyped += k;
@@ -1127,12 +1149,15 @@ export class WorkBoard {
       else action?.(null, cx);
     } else if (!this.labels.some((l) => l.startsWith(this.hintTyped)))
       this.hinting = false;
-    cx.notify();
+    this.refresh(cx);
   }
   // Registers a clickable element for f-hints and, while hinting, labels it.
   hintable(el, action, t) {
     const i = this.targets.length;
     this.targets.push(action);
+    return this.hintLabel(el, i, t);
+  }
+  hintLabel(el, i, t) {
     const label = this.hinting ? this.labels[i] : null;
     if (!label || !label.startsWith(this.hintTyped)) return el;
     const badge = h_flex()
@@ -1158,16 +1183,16 @@ export class WorkBoard {
       .child(badge.absolute().top(-8).left(-8));
   }
   // A clickable spot inside a card that must not also select the card.
-  cardLink(id, el, action, t) {
+  // `slot` is the hint target the board already registered for a card's link.
+  cardLink(id, el, action, t, slot) {
     const click = (_e, cx) => {
       cx.stop_propagation();
       action(cx);
     };
-    return this.hintable(
-      div().id(id).cursor_pointer().on_click(click).child(el),
-      (_e, cx) => action(cx),
-      t,
-    );
+    const link = div().id(id).cursor_pointer().on_click(click).child(el);
+    return slot == null
+      ? this.hintable(link, (_e, cx) => action(cx), t)
+      : this.hintLabel(link, slot, t);
   }
   attentionToggle(t, count) {
     const on = this.actionOnly,
@@ -1393,7 +1418,7 @@ export class WorkBoard {
         };
     if (!home) {
       this.message = "No space open for " + repo;
-      return cx.notify();
+      return this.refresh(cx);
     }
     const branch = pr?.headRefName;
     // The worktree dialog branches off HEAD when the branch is not local.
@@ -1431,10 +1456,43 @@ export class WorkBoard {
     if (!q) return true;
     return cardText(item).some((v) => v.toLowerCase().includes(q));
   }
-  card(item, t, demands, allPRs, cx) {
+  // Registers the card's hint targets in board order and hands back its retained view.
+  card(item, t, demands) {
+    const links = linkMatches(item, demands);
+    const actions = this.cardActions(item, links);
+    this.cardInputs.set(item.id, {
+      item,
+      links,
+      t,
+      base: this.targets.length,
+    });
+    this.targets.push(...actions);
+    const view = this.cardViews.get(item.id);
+    if (view) return view;
+    this.pendingCards.add(item.id);
+    return this.cardElement(item.id);
+  }
+  // In the order cardElement labels them: title link, ticket pills, workspace chip, the card.
+  cardActions(item, links) {
+    const select = (_e, cx) => this.select(item, cx);
+    select.url = this.url(item);
+    const pills =
+      item.kind === "ticket" || !this.tickets ? [] : prKeys(item.data);
+    return [
+      (_e, cx) => openURL(this.url(item), cx),
+      ...pills.map((key) => (_e, cx) => openURL(this.ticketURL(key), cx)),
+      ...(links.length ? [() => this.jump(links[0])] : []),
+      select,
+    ];
+  }
+  cardElement(id) {
+    const input = this.cardInputs.get(id);
+    if (!input) return div();
+    const { item, links, t, base } = input;
     const p = item.data;
     const isTicket = item.kind === "ticket";
-    const links = linkMatches(item, demands);
+    const pillKeys = isTicket || !this.tickets ? [] : prKeys(p);
+    const pillCount = pillKeys.length;
     const [label] = cardText(item);
     const current = Boolean(this.query) && this.selected === item.id;
     const dim = this.cmd === "/" && !(this.query && this.matches(item));
@@ -1480,29 +1538,31 @@ export class WorkBoard {
                     .child(highlight(label, this.query, current, t)),
                   (cx) => openURL(this.url(item), cx),
                   t,
+                  base,
                 ),
               ),
           )
           .when(!isTicket, (e) =>
             e.children(
               this.ticketPills(p, t, bg).map((pill, i) => {
-                const key = prKeys(p)[i];
+                const key = pillKeys[i];
                 return this.cardLink(
                   item.id + "-ticket-" + key,
                   pill,
                   (cx) => openURL(this.ticketURL(key), cx),
                   t,
+                  base + 1 + i,
                 );
               }),
             ),
           ),
       )
-      .children(this.cardLines(item, links, current, t, bg));
-    const select = (_e, cx) => this.select(item, cx);
-    select.url = this.url(item);
-    return this.hintable(row, select, t);
+      .children(
+        this.cardLines(item, links, current, t, bg, base + 1 + pillCount),
+      );
+    return this.hintLabel(row, base + pillCount + (links.length ? 2 : 1), t);
   }
-  cardLines(item, links, current, t, bg) {
+  cardLines(item, links, current, t, bg, chipSlot) {
     const p = item.data;
     const isTicket = item.kind === "ticket";
     const [, title] = cardText(item);
@@ -1545,6 +1605,7 @@ export class WorkBoard {
         .child(workspacesIcon(t, links[0].space, bg)),
       () => this.jump(links[0]),
       t,
+      chipSlot,
     );
     return [
       ...lines.slice(0, -1),
@@ -1648,7 +1709,7 @@ export class WorkBoard {
   }
   setIgnoredShown(show, cx) {
     this.showIgnored = show;
-    cx.notify();
+    this.refresh(cx);
   }
   tray(items, t) {
     const action = (_e, cx) => this.setIgnoredShown(true, cx);
@@ -1718,7 +1779,7 @@ export class WorkBoard {
     const cards = v_flex()
       .id("work-col-" + section + "-" + col)
       .gap(CARD_GAP)
-      .children(items.map((item) => this.card(item, t, demands, allPRs, cx)))
+      .children(items.map((item) => this.card(item, t, demands)))
       .when(!items.length && col !== "Reported", (e) =>
         e.child(
           div()
@@ -1799,7 +1860,7 @@ export class WorkBoard {
       const action = (_e, cx) => {
         this.detailTab = id;
         this.detailEvent = null;
-        cx.notify();
+        this.refresh(cx);
       };
       return this.hintable(
         h_flex()
@@ -1905,7 +1966,7 @@ export class WorkBoard {
               "×",
               (_e, cx) => {
                 this.detail = null;
-                cx.notify();
+                this.refresh(cx);
               },
               t,
             ),
@@ -2095,7 +2156,7 @@ export class WorkBoard {
               "×",
               (_e, cx) => {
                 this.detail = null;
-                cx.notify();
+                this.refresh(cx);
               },
               t,
             ),
@@ -2407,7 +2468,7 @@ export class WorkBoard {
     this[key] = !this[key];
     if (this[key])
       this.revealFrom = { id, row: id === "work-done-more" ? 5 : 0 };
-    cx.notify();
+    this.refresh(cx);
   }
   focusRevealed() {
     if (!this.revealFrom) return;
@@ -2423,10 +2484,43 @@ export class WorkBoard {
     );
   }
   pick(col, row, cx) {
+    const was = this.selected;
     this.selected =
       col.items[Math.max(0, Math.min(row, col.items.length - 1))].id;
     this.reveal(this.selected);
+    const views = [was, this.selected].map((id) => this.cardViews.get(id));
+    if (this.query || this.detail || views.some((v) => !v))
+      return this.refresh(cx);
+    views.forEach((v) => cx.notify(v));
+  }
+  refresh(cx) {
     cx.notify();
+    this.notifyCards(cx);
+    this.cardsFresh = true;
+  }
+  notifyCards(cx) {
+    for (const view of this.cardViews.values()) cx.notify(view);
+  }
+  // Card views can only be made outside render, so new cards draw inline until the next tick.
+  syncCards(cx) {
+    const rendered = this.renderedCards ?? new Map();
+    for (const [id, view] of this.cardViews)
+      if (!rendered.has(id)) {
+        view.release();
+        this.cardViews.delete(id);
+      }
+    // An interrupted render still names the cards it reached, so each try converts more of them.
+    const missing = [...this.pendingCards].filter(
+      (id) => this.cardInputs.has(id) && !this.cardViews.has(id),
+    );
+    this.pendingCards.clear();
+    for (const id of missing)
+      this.cardViews.set(id, cx.new(CardView, { board: this.boardId, id }));
+    if (missing.length) cx.notify();
+    if (this.cardsDirty) {
+      this.cardsDirty = false;
+      this.notifyCards(cx);
+    }
   }
   cardSpans(col) {
     let top = 0;
@@ -2487,7 +2581,7 @@ export class WorkBoard {
     const max = Math.max(0, s.content_size().height - s.viewport_size().height);
     this.detailAnchor = Math.max(0, Math.min(max, y));
     s.scroll_to_item(0);
-    cx.notify();
+    this.refresh(cx);
   }
   pageDetail(direction, cx) {
     const s = this.detailScroll;
@@ -2529,7 +2623,7 @@ export class WorkBoard {
         delta > 0 || bottom - top <= view ? top : bottom - view,
         cx,
       );
-    cx.notify();
+    this.refresh(cx);
   }
   renderStep(phase) {
     this.trail?.steps.push({ phase, at: Date.now() });
@@ -2555,6 +2649,7 @@ export class WorkBoard {
     this.groupMore = [];
     this.groupStacked = [];
     this.labels = hintLabels(this.targetCount ?? 0);
+    this.cardInputs = new Map();
     this.targets = [];
     const work = workCards(cards.mine, cards.tickets)
       .map(({ pr, ticket }) =>
@@ -2695,7 +2790,7 @@ export class WorkBoard {
                       .child(pill(count, t.muted, t.chrome).rounded_full()),
                     (_e, cx) => {
                       this.section = name;
-                      cx.notify();
+                      this.refresh(cx);
                     },
                     t,
                     this.section === name,
@@ -2719,7 +2814,7 @@ export class WorkBoard {
                   syncing ? "Syncing…" : "Sync details",
                   (_e, cx) => {
                     this.showSync = !this.showSync;
-                    cx.notify();
+                    this.refresh(cx);
                   },
                   t,
                   this.showSync,
@@ -2784,6 +2879,10 @@ export class WorkBoard {
       .when(this.cmd === ":", (e) => e.child(this.commandLine(t)))
       .when(this.pendingG, (e) => e.child(this.whichKey("g", t)));
     this.targetCount = this.targets.length;
+    this.renderedCards = this.cardInputs;
+    // A render nobody asked the cards to follow (new data, theme) reaches them on the next tick.
+    if (!this.cardsFresh) this.cardsDirty = true;
+    this.cardsFresh = false;
     return view;
   }
 }
