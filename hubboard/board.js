@@ -354,17 +354,46 @@ function cardText(item) {
 }
 // Words wrap like plain text; matched runs inside a word get the fill.
 let searchTone = "ansi11";
-function highlight(text, query, current, t) {
-  const lower = text.toLowerCase();
-  if (!query || !lower.includes(query)) return text;
-  const marked = new Set();
+function matchStarts(text, query) {
+  const lower = text.toLowerCase(),
+    starts = [];
+  if (!query) return starts;
   for (
     let at = lower.indexOf(query);
     at >= 0;
     at = lower.indexOf(query, at + 1)
   )
+    starts.push(at);
+  return starts;
+}
+function searchFill(t, current) {
+  return mix(cardBg(t), t[searchTone] ?? t.ansi11, current ? 0.75 : 0.4);
+}
+// Wrapping text is drawn as escaped Markdown so its highlight leaves the line breaks where plain text puts them.
+function highlightWrapped(id, text, query, current, t, color) {
+  const starts = matchStarts(text, query);
+  if (!starts.length) return text;
+  let source = "";
+  const offsets = [];
+  for (const ch of text) {
+    offsets.push(source.length);
+    source += /[!-/:-@[-`{-~]/.test(ch) ? "\\" + ch : ch;
+  }
+  offsets.push(source.length);
+  const fill = searchFill(t, current);
+  return starts.reduce(
+    (view, at) =>
+      view.highlight_range(offsets[at], offsets[at + query.length], fill),
+    TextView.markdown(id, source).raw_html(false).text_color(color),
+  );
+}
+function highlight(text, query, current, t) {
+  const starts = matchStarts(text, query);
+  if (!starts.length) return text;
+  const marked = new Set();
+  for (const at of starts)
     for (let i = 0; i < query.length; i++) marked.add(at + i);
-  const fill = mix(cardBg(t), t[searchTone] ?? t.ansi11, current ? 0.75 : 0.4);
+  const fill = searchFill(t, current);
   let offset = 0;
   return h_flex()
     .flex_wrap()
@@ -1575,10 +1604,29 @@ export class WorkBoard {
       div()
         .text_size(13)
         .text_color(ink(t))
-        .child(highlight(title, this.query, current, t)),
+        .child(
+          highlightWrapped(
+            item.id + "-title",
+            title,
+            this.query,
+            current,
+            t,
+            ink(t),
+          ),
+        ),
       item.ticket?.summary &&
         item.ticket.summary !== title &&
-        small(t.dim, highlight(item.ticket.summary, this.query, current, t)),
+        small(
+          t.dim,
+          highlightWrapped(
+            item.id + "-summary",
+            item.ticket.summary,
+            this.query,
+            current,
+            t,
+            t.dim,
+          ),
+        ),
       !isTicket &&
         p.author?.login &&
         p.author.login !== this.login &&
