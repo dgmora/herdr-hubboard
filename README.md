@@ -4,17 +4,36 @@ A keyboard-driven work board for [Herdr.app](https://herdr.dev). It shows your
 GitHub pull requests grouped by whose turn it is, and optionally tickets from
 a ticket system grouped by workflow status, next to your Herdr workspaces.
 
+## What's on it
+
 - **My work**: your PRs and tickets. PRs sit in _Needs me_, _Ready to merge_,
-  _In progress_ or _Waiting_, and the five newest merged PRs in _Done_.
+  _In progress_ or _Waiting_, and the newest merged PRs in _Done_.
 - **Reviews**: PRs that request your review (or your team's), split into
   _To review_, _To re-review_ and _Waiting on author_. It uses explicit review
   requests, not guesses from commits. A review counts as handled once its
   threads are outdated, resolved or answered.
-- **Tickets** (with a ticket system): assigned tickets by status, plus unassigned tickets
-  you reported in a collapsed _Reported_ column.
-- A detail panel shows the PR or ticket with its comments rendered as Markdown.
-- Cards link to the Herdr workspace whose branch matches the PR or ticket.
-- The sidebar switch shows how many items need you and when the board last synced.
+- **Tickets** (with a ticket system): assigned tickets by status, plus unassigned
+  tickets you reported in a collapsed _Reported_ column.
+- **Two layouts**: separate sections for your work and your reviews, or one
+  merged board where reviews join _Needs me_.
+- **Detail panel**: the PR or ticket with its comments rendered as Markdown.
+- **Workspaces**: cards link to the Herdr workspace on the matching branch, and
+  can create one when there is none.
+- **Triage**: mark a review seen until something new happens, or ignore it for
+  good. A _Needs attention_ filter hides everything else.
+- **Sidebar switch**: how many items need you and when the board last synced.
+
+## How it feels
+
+The board is built for the keyboard and borrows from tools you may know:
+
+- **Vim**: `hjkl` to move, `gg`/`G`, `0`/`$`, `Ctrl-d`/`Ctrl-u`, `/` search
+  with `n`/`N`, and a `:` command line.
+- **Vimium**: `f` labels everything clickable; type a label to click it. `o`,
+  `O` and `y` open or copy links the same way Vimium does.
+- **which-key**: after a prefix like `g`, a popup lists the keys that can follow.
+
+You never need the mouse. Press `?` on the board for every key, or see [Keys](#keys).
 
 ![hubboard](preview.png)
 
@@ -216,10 +235,6 @@ On the board, press `?` for the full list:
 | `Esc`             | Close hints, search or the panel                                    |
 
 ## Design
-
-**Keys.** Moving around uses Vim keys (`hjkl`, `gg`/`G`, `/`, `:`). Anything
-clickable can be reached through Vimium-style hints (`f`), and `o`/`O`/`y`
-open or copy links the way Vimium does. You never need the mouse.
 
 **Syncing.** The board syncs every 15 minutes, when you leave the Herdr window
 and the last sync is a few minutes old, and when you press `r` (see `refresh`).
