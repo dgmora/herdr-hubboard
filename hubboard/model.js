@@ -90,7 +90,7 @@ export function classifyAuthor(p) {
       ...warnings,
     );
   if (p.mergeQueueEntry)
-    return result("Waiting", "In merge queue", ...waiting, ...warnings);
+    return result("Waiting", "Merging", ...waiting, ...warnings);
   if (p.autoMergeRequest)
     return result("Waiting", "Auto-merge enabled", ...waiting, ...warnings);
   if (waiting.length) return result("Waiting", ...waiting, ...warnings);
@@ -106,7 +106,7 @@ export function classifyAuthor(p) {
     p.mergeable === "MERGEABLE" &&
     (p.mergeStateStatus === "CLEAN" || optionalOnly)
   )
-    return result("Ready to merge", "Mergeable", ...warnings);
+    return result("Ready to merge", ...warnings);
   return result(
     "Blocked / unknown",
     p.mergeStateStatus === "UNSTABLE"
