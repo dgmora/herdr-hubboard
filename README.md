@@ -261,12 +261,14 @@ current status. It ignores case and matches part of the name. By default:
 | `ready`  | `review`              | In Review, Code Review 🔍   |
 | `merged` | `deploy`, then `done` | Ready to Deploy 🚀, Done    |
 
-The patterns are tried in order. The first that matches a move wins, but if it
-matches more than one move the ticket stays put. A ticket already in a matching
-status, or with no matching move, also stays put. A move that fails or finds no
-match is tried again on the next sync; a failed move is not repeated within the
-same sync, since it may have gone through. Skips and failures go to the log; a
-move whose Jira screen needs fields, such as a resolution, logs `needs-fields`.
+The patterns are tried in order, and the first that matches exactly one move
+wins. A ticket already in a matching status, or with no single matching move,
+stays put. A move that fails or finds no match is tried again on the next sync;
+a failed move is not repeated within the same sync, since it may have gone
+through. A move whose Jira screen needs fields, such as a resolution, logs
+`needs-fields` and isn't tried again until the ticket's target changes. Skips
+and failures go to the log. With sync on, every GitHub refresh also fetches
+tickets, so moves are decided on fresh ticket status.
 
 Pass an object instead of `true` to change the patterns, globally or per
 project key. Each value is a pattern or a list of them; an empty list turns

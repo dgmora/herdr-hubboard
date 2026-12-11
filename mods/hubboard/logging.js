@@ -19,7 +19,6 @@ export function renderSteps(started, steps, end) {
 export function failureKind(error) {
   const s = String(error?.message ?? error ?? "");
   if (s === "interrupted") return "interrupted";
-  if (/needs fields/i.test(s)) return "needs-fields";
   if (/rate limit|HTTP\s+429/i.test(s)) return "rate-limited";
   if (/unexpected github work identity|work identity unavailable/i.test(s))
     return "identity-mismatch";

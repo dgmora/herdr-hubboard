@@ -363,6 +363,41 @@ test("Jira cursor pagination", async () => {
   );
 });
 
+test("jiraQuery marks my tickets, even when they are also my epic's children", async () => {
+  const issue = (key, extra) => ({ key, summary: "t", ...extra });
+  const exec = async (_cmd, args) => {
+    const jql = args[args.indexOf("--jql") + 1];
+    const issues = jql.startsWith("parent in")
+      ? [
+          issue("SHOP-9", { status: { name: "To Do" } }),
+          issue("SHOP-10", { status: { name: "To Do" } }),
+        ]
+      : [
+          issue("SHOP-1", {
+            issuetype: { name: "Epic" },
+            assignee: { displayName: "Me" },
+            status: {
+              name: "In Progress",
+              statusCategory: { key: "indeterminate" },
+            },
+          }),
+          issue("SHOP-9", {
+            assignee: { displayName: "Me" },
+            status: { name: "To Do" },
+          }),
+        ];
+    return { code: 0, stdout: JSON.stringify({ data: { issues } }) };
+  };
+  const issues = await jiraQuery(exec, "site.example");
+  assert.deepEqual(
+    issues.map((i) => [i.key, !!i.assignedToMe]),
+    [
+      ["SHOP-9", true],
+      ["SHOP-10", false],
+    ],
+  );
+});
+
 test("viaShell wraps local commands in a login shell", async () => {
   const { viaShell } = await import("./providers.js");
   assert.deepEqual(viaShell(undefined, "gh", ["pr"], {}), ["gh", ["pr"], {}]);

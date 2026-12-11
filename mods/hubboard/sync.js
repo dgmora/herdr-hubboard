@@ -24,8 +24,7 @@ import {
   githubRepository,
   orgsOf,
   inOrgs,
-  ticketTargets,
-  syncTicketMoves,
+  syncTickets,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -230,47 +229,6 @@ export class WorkSync {
     if (shared(LEASE)?.owner === this.owner) setShared(LEASE, null);
     if (activeRun === this.owner) activeRun = null;
   }
-  // A first run, or one after the config changed, only records each ticket's target.
-  async syncTickets(snapshot, tickets, exec, owner) {
-    const holdsLease = () => shared(LEASE)?.owner === owner;
-    const targets = ticketTargets(snapshot.github.prs, snapshot.github.login);
-    const stored = shared(TICKET_SYNC);
-    const scope = JSON.stringify([this.scope, this.config.tickets.sync]);
-    const save = (t) =>
-      holdsLease() && setShared(TICKET_SYNC, { scope, targets: t });
-    if (stored?.scope !== scope) return save(targets);
-    const { next, moved } = await syncTicketMoves({
-      targets,
-      previous: stored.targets,
-      assigned: snapshot.tickets.assigned.filter(
-        (k) => snapshot.tickets.issues[k]?.assignedToMe,
-      ),
-      issues: snapshot.tickets.issues,
-      sync: this.config.tickets.sync,
-      system: tickets,
-      exec,
-      holdsLease,
-      record: (line, e) =>
-        this.log.record(e ? line + "=" + failureKind(e) : line),
-    });
-    save(next);
-    for (const { key, to } of moved) {
-      const issue = snapshot.tickets.issues[key];
-      snapshot.tickets.issues[key] = {
-        ...issue,
-        status: {
-          name: to.name,
-          statusCategory: to.category
-            ? { key: to.category }
-            : issue.status?.statusCategory,
-        },
-      };
-      if (to.category === "done")
-        snapshot.tickets.assigned = snapshot.tickets.assigned.filter(
-          (k) => k !== key,
-        );
-    }
-  }
   scanWorkspaces(cx) {
     if (shared(DEMANDS) || this.scanning) return;
     const now = Date.now();
@@ -329,8 +287,11 @@ export class WorkSync {
     const wait = onBlur ? this.onLeave : this.every;
     const ghDue = refreshDue(current.github, now, wait, manual);
     const tickets = ticketSystem(this.config);
+    const syncing = !!tickets && !!this.config.tickets.sync;
+    // Ticket moves are decided right after a ticket fetch, so with sync on GitHub brings one along.
     const ticketsDue =
-      !!tickets && refreshDue(current.tickets, now, wait, manual);
+      !!tickets &&
+      (refreshDue(current.tickets, now, wait, manual) || (syncing && ghDue));
     const linksDue = workspaceRefreshDue(current, demands, now, this.every);
     const lease = shared(LEASE);
     if (activeRun === this.owner && lease?.owner === this.owner) {
@@ -439,24 +400,34 @@ export class WorkSync {
           }
         };
         await Promise.all([ghTask(), ticketsTask()]);
-        if (tickets && !this.config.tickets.sync && shared(TICKET_SYNC))
+        if (tickets && !syncing && shared(TICKET_SYNC))
           setShared(TICKET_SYNC, null);
         if (
-          tickets &&
-          this.config.tickets.sync &&
-          (ghDue || ticketsDue) &&
+          syncing &&
+          ticketsDue &&
           snapshot.github.lastSuccess &&
-          snapshot.tickets.lastSuccess &&
           snapshot.github.login &&
           !snapshot.github.error &&
           !snapshot.tickets.error
-        )
-          await this.syncTickets(
-            snapshot,
-            tickets,
-            { read: ticketsExec, write: ticketsWriteExec },
-            owner,
-          );
+        ) {
+          const holdsLease = () => shared(LEASE)?.owner === owner;
+          snapshot.tickets = await syncTickets({
+            prs: snapshot.github.prs,
+            login: snapshot.github.login,
+            tickets: snapshot.tickets,
+            stored: shared(TICKET_SYNC),
+            scope: JSON.stringify([this.scope, this.config.tickets.sync]),
+            sync: this.config.tickets.sync,
+            system: tickets,
+            exec: { read: ticketsExec, write: ticketsWriteExec },
+            holdsLease,
+            save: (record) => holdsLease() && setShared(TICKET_SYNC, record),
+            record: (line, e) =>
+              this.log.record(
+                e ? line + "=" + (e.kind ?? failureKind(e)) : line,
+              ),
+          });
+        }
         const keep = new Set(demands.map((d) => d.key));
         for (const key of Object.keys(snapshot.workspacePrs))
           if (!keep.has(key)) delete snapshot.workspacePrs[key];

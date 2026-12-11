@@ -105,8 +105,4 @@ test("operationFor tells listing ticket moves from making one", () => {
     operationFor("twg", [...args, "--transition-id", "31"]),
     "jira.move",
   );
-  assert.equal(
-    failureKind(Error("Jira transition needs fields")),
-    "needs-fields",
-  );
 });

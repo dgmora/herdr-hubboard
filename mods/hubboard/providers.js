@@ -439,7 +439,7 @@ export async function jiraQuery(exec, site) {
   const items = new Map(
     mine.filter((i) => !skip.has(i.key)).map((i) => [i.key, i]),
   );
-  for (const c of children) items.set(c.key, c);
+  for (const c of children) items.set(c.key, items.get(c.key) ?? c);
   return [...items.values()];
 }
 
@@ -524,6 +524,10 @@ const CATEGORY = {
   Done: "done",
 };
 
+function twgError(message, kind) {
+  return Object.assign(Error(message), { kind });
+}
+
 function twgJson(args) {
   return [...args, "--output", "json", "--output-summary", "none"];
 }
@@ -534,7 +538,8 @@ export async function jiraTransitions(exec, site, key) {
     twgJson(["jira", "workitem", "transition", "--id", key, "--site", site]),
     { timeout: 15000 },
   );
-  if (r.code !== 0) throw Error("Jira transitions lookup failed");
+  if (r.code !== 0)
+    throw twgError("Jira transitions lookup failed", failureKind(r.stderr));
   const list = JSON.parse(r.stdout).data?.transitions;
   if (!Array.isArray(list)) throw Error("Unexpected Jira transitions response");
   return list.map((t) => ({
@@ -560,12 +565,15 @@ export async function jiraTransition(exec, site, key, id) {
     ]),
     { timeout: 15000 },
   );
-  if (r.code !== 0)
-    throw Error(
-      /required|resolution|screen|field/i.test(r.stderr ?? "")
-        ? "Jira transition needs fields"
-        : "Jira transition failed: " + failureKind(r.stderr),
-    );
+  if (r.code === 0) return;
+  const kind = failureKind(r.stderr);
+  throw twgError(
+    "Jira transition failed",
+    kind === "failed" &&
+      /field.*required|required field|resolution/i.test(r.stderr ?? "")
+      ? "needs-fields"
+      : kind,
+  );
 }
 
 export async function lookupWorktrees(
