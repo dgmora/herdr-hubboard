@@ -23,6 +23,8 @@ import {
   pickTransition,
   inStatus,
   syncTickets,
+  sourcesDue,
+  canMoveTickets,
   fillArgv,
 } from "./model.js";
 
@@ -797,4 +799,30 @@ test("syncPatterns ignores patterns that are not text", () => {
     "Review",
   ]);
   assert.deepEqual(syncPatterns({ ready: 1 }, "ENG-1").ready, []);
+});
+
+test("sourcesDue brings the other source along on a scheduled refresh with sync on", () => {
+  const ok = { github: {}, tickets: {} };
+  const only = { github: true, tickets: false };
+  assert.deepEqual(sourcesDue(ok, only, true), { github: true, tickets: true });
+  assert.deepEqual(sourcesDue(ok, only, false), only);
+  const limited = { github: {}, tickets: { error: "Jira rate limited" } };
+  assert.deepEqual(sourcesDue(limited, only, true), only);
+});
+
+test("sourcesDue does not bring the other source along on an error retry", () => {
+  const failing = { github: {}, tickets: { error: "Jira unauthorized" } };
+  const retry = { github: false, tickets: true };
+  assert.deepEqual(sourcesDue(failing, retry, true), retry);
+});
+
+test("canMoveTickets needs both sources fetched and fine in the same round", () => {
+  const snapshot = { github: { login: "me" }, tickets: {} };
+  const both = { github: true, tickets: true };
+  assert.equal(canMoveTickets(snapshot, both), true);
+  assert.equal(canMoveTickets(snapshot, { ...both, tickets: false }), false);
+  assert.equal(
+    canMoveTickets({ ...snapshot, tickets: { error: "x" } }, both),
+    false,
+  );
 });

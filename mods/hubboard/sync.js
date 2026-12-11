@@ -25,6 +25,8 @@ import {
   orgsOf,
   inOrgs,
   syncTickets,
+  sourcesDue,
+  canMoveTickets,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -56,8 +58,6 @@ export const SEEN = "work.seen.v1";
 export const IGNORED = "work.ignored.v1";
 export const SEEN_EVENTS = "work.seenEvents.v1";
 const MINUTE = 60000;
-const rateLimited = (record) =>
-  !!record?.error?.toLowerCase().includes("rate limit");
 let failedAt = 0;
 // Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
 const LEASE_MS = 90000;
@@ -288,14 +288,14 @@ export class WorkSync {
     const wait = onBlur ? this.onLeave : this.every;
     const tickets = ticketSystem(this.config);
     const syncing = !!tickets && !!this.config.tickets.sync;
-    const ghOwn = refreshDue(current.github, now, wait, manual);
-    const ticketsOwn =
-      !!tickets && refreshDue(current.tickets, now, wait, manual);
-    // Moves need both fetched in one round, so with sync on they refresh together.
-    const together = syncing && (ghOwn || ticketsOwn);
-    const ghDue = ghOwn || (together && !rateLimited(current.github));
-    const ticketsDue =
-      ticketsOwn || (together && !rateLimited(current.tickets));
+    const { github: ghDue, tickets: ticketsDue } = sourcesDue(
+      current,
+      {
+        github: refreshDue(current.github, now, wait, manual),
+        tickets: !!tickets && refreshDue(current.tickets, now, wait, manual),
+      },
+      syncing,
+    );
     const linksDue = workspaceRefreshDue(current, demands, now, this.every);
     const lease = shared(LEASE);
     if (activeRun === this.owner && lease?.owner === this.owner) {
@@ -320,17 +320,20 @@ export class WorkSync {
         workspaceTickets: { ...current.workspaceTickets },
         metrics: { githubCalls: 0, ticketCalls: 0, checked: now },
       };
+      const sleep = (ms) => cx.sleep(ms);
       const githubExec = withRetries(
         this.log.instrument((...args) => {
           snapshot.metrics.githubCalls++;
           return exec(...viaShell(this.config.shell, ...args));
         }),
+        sleep,
       );
       const ticketsExec = withRetries(
         this.log.instrument((...args) => {
           snapshot.metrics.ticketCalls++;
           return exec(...viaShell(this.config.shell, ...args));
         }),
+        sleep,
       );
       // Writes are not retried: a timed-out move may have landed, and the next sync retries it anyway.
       const ticketsWriteExec = this.log.instrument((...args) => {
@@ -409,11 +412,7 @@ export class WorkSync {
         await Promise.all([ghTask(), ticketsTask()]);
         if (
           syncing &&
-          ghDue &&
-          ticketsDue &&
-          snapshot.github.login &&
-          !snapshot.github.error &&
-          !snapshot.tickets.error
+          canMoveTickets(snapshot, { github: ghDue, tickets: ticketsDue })
         ) {
           const holdsLease = () => shared(LEASE)?.owner === owner;
           snapshot.tickets = await syncTickets({

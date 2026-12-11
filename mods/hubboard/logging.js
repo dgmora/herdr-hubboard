@@ -29,7 +29,7 @@ export function failureKind(error) {
   if (/HTTP\s+403|forbidden|permission denied/i.test(s)) return "permission";
   if (/timed?\s*out|deadline exceeded/i.test(s)) return "timeout";
   if (
-    /could not resolve|connection refused|network|connection reset|TLS|SSL/i.test(
+    /could not resolve host|no such host|connection refused|network|connection reset|TLS|SSL/i.test(
       s,
     )
   )

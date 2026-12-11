@@ -491,6 +491,26 @@ export function jiraMarkdown(value) {
   return block(value);
 }
 
+const rateLimited = (record) =>
+  !!record?.error?.toLowerCase().includes("rate limit");
+
+// Moves need both sources fetched in one round, so with sync on a scheduled refresh of
+// either brings the other along. Retries after an error don't, so a source that keeps
+// failing doesn't refetch the healthy one every minute.
+export function sourcesDue(current, own, syncing) {
+  const scheduled = (k) => own[k] && !current[k]?.error;
+  const together = syncing && (scheduled("github") || scheduled("tickets"));
+  const due = (k) => own[k] || (together && !rateLimited(current[k]));
+  return { github: due("github"), tickets: due("tickets") };
+}
+
+export const canMoveTickets = (snapshot, due) =>
+  due.github &&
+  due.tickets &&
+  !!snapshot.github.login &&
+  !snapshot.github.error &&
+  !snapshot.tickets.error;
+
 export function refreshDue(record, now, interval, manual = false) {
   const wait = record?.error
     ? record.error.toLowerCase().includes("rate limit")

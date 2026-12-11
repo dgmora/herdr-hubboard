@@ -431,8 +431,7 @@ test("withRetries retries timeouts and network errors up to three times", async 
         if (r instanceof Error) throw r;
         return r;
       },
-      3,
-      0,
+      async () => {},
     );
     return exec().then(
       (r) => [r.code, calls],
@@ -452,4 +451,10 @@ test("withRetries retries timeouts and network errors up to three times", async 
   assert.deepEqual(await run([{ code: 3, stderr: "partial" }]), [3, 1]);
   assert.deepEqual(await run([{ code: 1, stderr: "HTTP 429" }]), [1, 1]);
   assert.deepEqual(await run([Error("boom")]), ["boom", 1]);
+  assert.deepEqual(
+    await run([
+      { code: 1, stderr: "Could not resolve to a Repository with the name" },
+    ]),
+    [1, 1],
+  );
 });

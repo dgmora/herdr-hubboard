@@ -642,10 +642,10 @@ const transient = (error) =>
 
 // Only timeouts and network errors are retried: other failures, and answers such as
 // "no pull requests found", would just fail again.
-export function withRetries(exec, retries = 3, pause = 1000) {
+export function withRetries(exec, sleep, retries = 3, pause = 1000) {
   return async (...args) => {
     for (let attempt = 0; ; attempt++) {
-      if (attempt) await new Promise((r) => setTimeout(r, pause));
+      if (attempt) await sleep(pause);
       try {
         const r = await exec(...args);
         if (r.code === 0 || attempt >= retries || !transient(r.stderr))
