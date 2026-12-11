@@ -27,6 +27,7 @@ import {
   syncTickets,
   sourcesDue,
   canMoveTickets,
+  mergedSpaces,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -57,6 +58,7 @@ export const CONFIG = "work.config.v1";
 export const SEEN = "work.seen.v1";
 export const IGNORED = "work.ignored.v1";
 export const SEEN_EVENTS = "work.seenEvents.v1";
+const CLOSED_SPACES = "work.closedSpaces.v1";
 const MINUTE = 60000;
 let failedAt = 0;
 // Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
@@ -229,6 +231,24 @@ export class WorkSync {
   close() {
     if (shared(LEASE)?.owner === this.owner) setShared(LEASE, null);
     if (activeRun === this.owner) activeRun = null;
+  }
+  closeMergedSpaces({ prs, login }) {
+    const ids = new Set(prs.map((p) => p.id));
+    const closed = Object.fromEntries(
+      Object.entries(shared(CLOSED_SPACES) ?? {}).filter(([id]) => ids.has(id)),
+    );
+    for (const { space, pr } of mergedSpaces(
+      prs,
+      login,
+      workspaceDemands(),
+      spaces(),
+      closed,
+    )) {
+      run("space.close", { id: space });
+      closed[pr] = true;
+      this.log.record("space.closed merged=1");
+    }
+    setShared(CLOSED_SPACES, closed);
   }
   scanWorkspaces(cx) {
     if (shared(DEMANDS) || this.scanning) return;
@@ -572,6 +592,13 @@ export class WorkSync {
         await Promise.all([links(), ticketLinks()]);
         snapshot.metrics.duration = Date.now() - now;
         if (shared(LEASE)?.owner === owner) setShared(SNAPSHOT, snapshot);
+        if (
+          this.config.github.closeMergedSpaces &&
+          ghDue &&
+          !snapshot.github.error &&
+          shared(LEASE)?.owner === owner
+        )
+          this.closeMergedSpaces(snapshot.github);
         this.log.record(
           "sync duration_ms=" +
             (Date.now() - now) +

@@ -26,6 +26,7 @@ import {
   sourcesDue,
   canMoveTickets,
   fillArgv,
+  mergedSpaces,
 } from "./model.js";
 
 test("fillArgv fills PR fields and expands withArgs only when args are given", () => {
@@ -864,4 +865,37 @@ test("canMoveTickets needs both sources fetched and fine in the same round", () 
     canMoveTickets({ ...snapshot, tickets: { error: "x" } }, both),
     false,
   );
+});
+
+test("mergedSpaces closes idle hidden spaces whose branch had my PR merged", () => {
+  const pr = (id, branch, state, login = "me") => ({
+    id,
+    headRefName: branch,
+    headRepository: { nameWithOwner: "acme/api" },
+    state,
+    author: { login },
+  });
+  const prs = [
+    pr("1", "done", "MERGED"),
+    pr("2", "shown", "MERGED"),
+    pr("3", "busy", "MERGED"),
+    pr("4", "reopened", "MERGED"),
+    pr("5", "reopened", "OPEN"),
+    pr("6", "theirs", "MERGED", "other"),
+    pr("7", "handled", "MERGED"),
+  ];
+  const branches = ["done", "shown", "busy", "reopened", "theirs", "handled"];
+  const workspaces = branches.map((b) => ({
+    space: b,
+    repository: "ACME/api",
+    branch: b,
+  }));
+  const spaces = branches.map((b) => ({
+    id: b,
+    active: b === "shown",
+    status: b === "busy" ? "working" : "idle",
+  }));
+  assert.deepEqual(mergedSpaces(prs, "Me", workspaces, spaces, { 7: true }), [
+    { space: "done", pr: "1" },
+  ]);
 });

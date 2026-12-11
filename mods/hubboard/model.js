@@ -751,3 +751,30 @@ export async function syncTickets({
   }
   return tickets;
 }
+
+// Spaces whose branch had my PR merged, none reopened, left alone while shown or while an agent works or waits.
+export function mergedSpaces(prs, login, workspaces, spaces, closed = {}) {
+  const byId = new Map(spaces.map((s) => [s.id, s]));
+  const onBranch = (w) =>
+    prs.filter(
+      (p) =>
+        p.headRefName === w.branch &&
+        p.headRepository?.nameWithOwner?.toLowerCase() ===
+          w.repository?.toLowerCase(),
+    );
+  const result = [];
+  for (const w of workspaces) {
+    const s = byId.get(w.space);
+    if (!s || s.active || ["working", "blocked"].includes(s.status)) continue;
+    const prsHere = onBranch(w);
+    if (prsHere.some((p) => p.state === "OPEN")) continue;
+    const merged = prsHere.find(
+      (p) =>
+        p.state === "MERGED" &&
+        p.author?.login?.toLowerCase() === login?.toLowerCase() &&
+        !closed[p.id],
+    );
+    if (merged) result.push({ space: s.id, pr: merged.id });
+  }
+  return result;
+}
