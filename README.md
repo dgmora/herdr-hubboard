@@ -131,22 +131,47 @@ instead of calling any CLI, to try the board or take screenshots.
 
 ### Configuration (`sync` props)
 
-| Prop                     | Required    | Meaning                                                                                                                                           |
-| ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github.org`             | yes         | GitHub organization (not a user account) whose PRs the board shows. You must be a member.                                                         |
-| `github.cwd`             | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
-| `github.excludedLogin`   | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
-| `github.login`           | no          | The only login the board may use.                                                                                                                 |
-| `github.repoAliases`     | no          | Short names shown on cards instead of `owner/repo`.                                                                                               |
-| `github.recentDays`      | no          | How many days back review requests and merged PRs count. Default 14.                                                                              |
-| `tickets.provider`       | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                               |
-| `tickets.site`           | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                          |
-| `shell`                  | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
-| `refresh.everyMinutes`   | no          | Minutes between syncs. Default 15.                                                                                                                |
-| `refresh.onLeaveMinutes` | no          | Minutes since the last sync after which leaving the window syncs. Default 3.                                                                      |
-| `refresh.retryMinutes`   | no          | Minutes to wait after a failed sync. Default 1.                                                                                                   |
+| Prop                      | Required    | Meaning                                                                                                                                           |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github.org`              | yes         | GitHub organization (not a user account) whose PRs the board shows. You must be a member.                                                         |
+| `github.cwd`              | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
+| `github.excludedLogin`    | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
+| `github.login`            | no          | The only login the board may use.                                                                                                                 |
+| `github.repoAliases`      | no          | Short names shown on cards instead of `owner/repo`.                                                                                               |
+| `github.recentDays`       | no          | How many days back review requests and merged PRs count. Default 14.                                                                              |
+| `tickets.provider`        | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                               |
+| `tickets.site`            | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                          |
+| `shell`                   | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
+| `refresh.everyMinutes`    | no          | Minutes between syncs. Default 15.                                                                                                                |
+| `refresh.onLeaveMinutes`  | no          | Minutes since the last sync after which leaving the window syncs. Default 3.                                                                      |
+| `refresh.retryMinutes`    | no          | Minutes to wait after a failed sync. Default 1.                                                                                                   |
+| `workspaces.everyMinutes` | no          | Minutes before asking git again which GitHub repository a workspace folder belongs to. Default 2.                                                 |
 
-Ticket keys are read from branch names, for example `feature/ENG-123/title`.
+### Linking workspaces
+
+A card links to a workspace when the workspace is on the PR's branch in the PR's repository. The board
+reads each workspace's branch from Herdr and its repository from `git remote get-url origin`, so any
+branch name works. A ticket links through the first key-shaped word in the branch name (`ENG-123`),
+wherever it appears: `ENG-123-fix`, `feature/eng-123` and `chore/ENG-123/title` all work.
+
+Another mod can take over this step, for example to use its own branch rules. Publish an array to the
+Herdr shared state key `work.demands.v1`, one entry per workspace:
+
+```js
+setShared("work.demands.v1", [
+  {
+    key: '["acme/api","eng-123-fix"]', // unique per repository and branch
+    space: "space-id", // the Herdr space to jump to
+    repository: "acme/api", // GitHub owner/repo
+    branch: "eng-123-fix",
+    cwd: "/src/api", // folder the `gh` fallback lookup runs in
+    on: null, // machine name, null for this computer
+    ticket: "ENG-123", // optional; read from the branch when left out
+  },
+]);
+```
+
+While that key is set, the board uses it and stops reading workspaces itself.
 
 ### Ticket systems
 

@@ -37,7 +37,7 @@ import {
 } from "./model.js";
 import { ticketSystem } from "./tickets.js";
 import {
-  DEMANDS,
+  workspaceDemands,
   REFRESH,
   CONFIG,
   LEASE,
@@ -1077,7 +1077,7 @@ export class WorkBoard {
         if (item) openURL(this.url(item), cx);
         break;
       case "space": {
-        const link = item && linkMatches(item, shared(DEMANDS) ?? [])[0];
+        const link = item && linkMatches(item, workspaceDemands())[0];
         if (link) this.jump(link);
         else if (item) this.newSpace(item, cx);
         break;
@@ -1452,7 +1452,7 @@ export class WorkBoard {
     const pr = item.kind === "pr" ? item.data : null;
     const repo = pr?.headRepository?.nameWithOwner;
     const home = pr
-      ? (shared(DEMANDS) ?? []).find(
+      ? workspaceDemands().find(
           (d) => d.repository?.toLowerCase() === repo?.toLowerCase(),
         )
       : {
@@ -2716,7 +2716,7 @@ export class WorkBoard {
       this.selected = null;
     }
     this.lastScope = snapshot?.scope;
-    const demands = shared(DEMANDS) ?? [];
+    const demands = workspaceDemands();
     this.renderStep("cards");
     const cards = boardCards(snapshot);
     const allPRs = [...cards.mine, ...cards.reviews];

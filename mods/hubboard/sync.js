@@ -7,6 +7,8 @@ import {
   run,
   checking,
   appHome,
+  spaces,
+  panes,
 } from "herdr";
 import { createLogger, failureKind } from "./logging.js";
 import {
@@ -19,6 +21,7 @@ import {
   badgeFor,
   refreshDue,
   workspaceRefreshDue,
+  githubRepository,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -28,11 +31,18 @@ import {
 } from "./providers.js";
 import { ticketSystem } from "./tickets.js";
 import { demoSnapshot } from "./demo.js";
+import {
+  localWorkspaces,
+  placeKey,
+  withTickets,
+  workspacePlace,
+} from "./workspaces.js";
 
 const STACK = "hubboard";
 const BOARD = "hubboard-board";
 export const SNAPSHOT = "work.snapshot.v1";
 export const DEMANDS = "work.demands.v1";
+export const WORKSPACES = "work.workspaces.v1";
 export const REFRESH = "work.refresh.v1";
 export const LEASE = "work.lease.v1";
 // Pauses automatic syncs; "Sync now" still runs one.
@@ -54,6 +64,9 @@ export function findNode(node, id) {
     if (match) return match;
   }
   return null;
+}
+export function workspaceDemands() {
+  return withTickets(shared(DEMANDS) ?? shared(WORKSPACES) ?? []);
 }
 export function scopeFor(config) {
   return JSON.stringify([
@@ -188,6 +201,8 @@ export class WorkSync {
     this.onLeave = (r.onLeaveMinutes ?? 3) * MINUTE;
     this.retry = (r.retryMinutes ?? 1) * MINUTE;
     this.scope = scopeFor(config);
+    this.workspaceEvery = (config.workspaces?.everyMinutes ?? 2) * MINUTE;
+    this.repositories = new Map();
     this.owner = String(Date.now()) + "-" + String(Math.random());
     this.lastActive = window()?.active;
     if (checking()) return;
@@ -212,15 +227,55 @@ export class WorkSync {
     if (shared(LEASE)?.owner === this.owner) setShared(LEASE, null);
     if (activeRun === this.owner) activeRun = null;
   }
+  scanWorkspaces(cx) {
+    if (shared(DEMANDS) || this.scanning) return;
+    const now = Date.now();
+    const ps = panes();
+    const due = new Map();
+    for (const s of spaces()) {
+      const { on, cwd } = workspacePlace(s, ps);
+      const known = this.repositories.get(placeKey(on, cwd));
+      if (cwd && !(now - known?.at < this.workspaceEvery))
+        due.set(placeKey(on, cwd), { on, cwd });
+    }
+    const publish = () => {
+      const list = localWorkspaces(spaces(), panes(), this.repositories);
+      if (JSON.stringify(shared(WORKSPACES)) !== JSON.stringify(list))
+        setShared(WORKSPACES, list);
+    };
+    if (!due.size) return publish();
+    this.scanning = true;
+    cx.spawn(async () => {
+      try {
+        await Promise.all(
+          [...due].map(async ([key, { on, cwd }]) => {
+            const r = await exec("git", ["remote", "get-url", "origin"], {
+              cwd,
+              on,
+              timeout: 10000,
+            }).catch(() => null);
+            this.repositories.set(key, {
+              at: now,
+              repository: r?.code === 0 ? githubRepository(r.stdout) : null,
+            });
+          }),
+        );
+        publish();
+      } finally {
+        this.scanning = false;
+      }
+    });
+  }
   tick(cx) {
     const w = window();
     if (!w || !this.config.github?.org) return;
+    this.scanWorkspaces(cx);
     const now = Date.now();
     const scope = this.scope;
     const raw = shared(SNAPSHOT);
     const current = raw?.scope === scope ? raw : empty(scope);
     const demands = [
-      ...new Map((shared(DEMANDS) ?? []).map((d) => [d.key, d])).values(),
+      ...new Map(workspaceDemands().map((d) => [d.key, d])).values(),
     ];
     const manual = (shared(REFRESH) ?? 0) > current.refreshHandled;
     if (shared(PAUSED) && !manual) return;
