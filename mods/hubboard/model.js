@@ -117,6 +117,12 @@ export function classifyAuthor(p) {
   );
 }
 
+export const orgsOf = (github) =>
+  github?.orgs ?? (github?.org ? [github.org] : []);
+export const inOrgs = (repository, orgs) =>
+  !orgs.length ||
+  orgs.some((o) => repository?.toLowerCase().startsWith(o.toLowerCase() + "/"));
+
 // Team requests count only while recent and unapproved: a team can have dozens of stale requests open,
 // and one teammate approving is enough.
 export function requestedFromMe(

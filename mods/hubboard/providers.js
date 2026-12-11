@@ -3,6 +3,8 @@ import {
   jiraPage,
   normalizeIssue,
   requestedFromMe,
+  orgsOf,
+  inOrgs,
 } from "./model.js";
 
 const SUMMARY = `
@@ -36,12 +38,14 @@ const ACTIVITY = `
 `;
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 // Keeps only what the event rules need: who spoke when, and whether they named me or my team.
-export function activity(d, login, org, teams) {
+export function activity(d, login, orgs, teams) {
   const me = login.toLowerCase(),
     mine = new Set(teams.map((t) => t.toLowerCase()));
   const mention = new RegExp(
     "@(" +
-      [login, ...teams.map((t) => org + "/" + t)].map(escapeRegExp).join("|") +
+      [login, ...orgs.flatMap((o) => teams.map((t) => o + "/" + t))]
+        .map(escapeRegExp)
+        .join("|") +
       ")(?![\\w/-])",
     "i",
   );
@@ -135,7 +139,7 @@ function identity(data, config, previous) {
   const login = data.viewer?.login;
   if (
     !login ||
-    data.organization?.viewerIsAMember !== true ||
+    orgsOf(config).some((_, i) => data["org" + i]?.viewerIsAMember !== true) ||
     login.toLowerCase() === config.excludedLogin?.toLowerCase() ||
     (config.login && login.toLowerCase() !== config.login.toLowerCase()) ||
     (previous && login.toLowerCase() !== previous.toLowerCase())
@@ -144,11 +148,20 @@ function identity(data, config, previous) {
   return login;
 }
 const viewer = (config) =>
-  "viewer { login } organization(login:" +
-  JSON.stringify(config.org) +
-  ") { viewerIsAMember }";
+  "viewer { login }" +
+  orgsOf(config)
+    .map(
+      (o, i) =>
+        " org" +
+        i +
+        ":organization(login:" +
+        JSON.stringify(o) +
+        ") { viewerIsAMember }",
+    )
+    .join("");
 export async function discoverGitHub(exec, config, previous, priorPRs = []) {
-  if (!config?.cwd || !/^[-a-z0-9]+$/i.test(config.org))
+  const orgs = orgsOf(config);
+  if (!config?.cwd || !orgs.every((o) => /^[-a-z0-9]+$/i.test(o)))
     throw Error("Work GitHub context missing");
   let login = previous;
   let cost = 0,
@@ -163,7 +176,8 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
     cost += data.rateLimit?.cost ?? 0;
     remaining = data.rateLimit?.remaining;
   }
-  const common = "is:pr is:open org:" + config.org + " ";
+  const scope = orgs.map((o) => "org:" + o + " ").join("");
+  const common = "is:pr is:open " + scope;
   // Use the verified login, not @me, in the GraphQL search string.
   // review-requested includes team requests; only recent ones can count (see requestedFromMe).
   const day = (days) =>
@@ -178,12 +192,7 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
     },
     merged: {
       query:
-        "is:pr is:merged org:" +
-        config.org +
-        " author:" +
-        login +
-        " merged:>=" +
-        since,
+        "is:pr is:merged " + scope + "author:" + login + " merged:>=" + since,
       fields: "",
     },
   };
@@ -205,11 +214,18 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
       .join("\n");
     const teamField =
       n === 0
-        ? " myTeams:organization(login:" +
-          JSON.stringify(config.org) +
-          "){teams(first:100,userLogins:[" +
-          JSON.stringify(login) +
-          "]){nodes{slug}}}"
+        ? orgs
+            .map(
+              (o, i) =>
+                " teams" +
+                i +
+                ":organization(login:" +
+                JSON.stringify(o) +
+                "){teams(first:100,userLogins:[" +
+                JSON.stringify(login) +
+                "]){nodes{slug}}}",
+            )
+            .join("")
         : "";
     const data = await gh(
       exec,
@@ -223,7 +239,10 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
         SUMMARY,
     );
     login = identity(data, config, login);
-    if (n === 0) teams = (data.myTeams?.teams?.nodes ?? []).map((t) => t.slug);
+    if (n === 0)
+      teams = orgs.flatMap((_, i) =>
+        (data["teams" + i]?.teams?.nodes ?? []).map((t) => t.slug),
+      );
     cost += data.rateLimit?.cost ?? 0;
     remaining = data.rateLimit?.remaining;
     for (const name of Object.keys(pending)) {
@@ -273,9 +292,7 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
       if (
         !pr?.id ||
         pr.state !== "OPEN" ||
-        !pr.repository?.nameWithOwner
-          ?.toLowerCase()
-          .startsWith(config.org.toLowerCase() + "/")
+        !inOrgs(pr.repository?.nameWithOwner, orgs)
       )
         continue;
       if (
@@ -378,7 +395,7 @@ export async function discoverGitHub(exec, config, previous, priorPRs = []) {
       remaining = data.rateLimit?.remaining;
       group.forEach((p, j) => {
         if (data["d" + j])
-          p.activity = activity(data["d" + j], login, config.org, teams);
+          p.activity = activity(data["d" + j], login, orgsOf(config), teams);
       });
     } catch (error) {
       if (

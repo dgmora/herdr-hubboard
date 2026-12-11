@@ -22,6 +22,8 @@ import {
   refreshDue,
   workspaceRefreshDue,
   githubRepository,
+  orgsOf,
+  inOrgs,
 } from "./model.js";
 import {
   discoverGitHub,
@@ -70,7 +72,7 @@ export function workspaceDemands() {
 }
 export function scopeFor(config) {
   return JSON.stringify([
-    config?.github?.org,
+    orgsOf(config?.github),
     config?.github?.cwd,
     config?.github?.login ?? null,
     config?.github?.excludedLogin ?? null,
@@ -187,10 +189,7 @@ function safeError(e) {
   return String(e?.message ?? "Synchronization failed").slice(0, 200);
 }
 function workContext(d, config) {
-  return (
-    !d.on &&
-    d.repository?.toLowerCase().startsWith(config.org.toLowerCase() + "/")
-  );
+  return !d.on && Boolean(d.repository) && inOrgs(d.repository, orgsOf(config));
 }
 
 export class WorkSync {
@@ -268,7 +267,7 @@ export class WorkSync {
   }
   tick(cx) {
     const w = window();
-    if (!w || !this.config.github?.org) return;
+    if (!w || !this.config.github?.cwd) return;
     this.scanWorkspaces(cx);
     const now = Date.now();
     const scope = this.scope;

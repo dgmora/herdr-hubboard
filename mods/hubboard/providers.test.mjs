@@ -8,10 +8,10 @@ import {
 } from "./providers.js";
 import { classifyAuthor } from "./model.js";
 
-const config = { org: "work-org", cwd: "/work", excludedLogin: "personal" };
+const config = { orgs: ["work-org"], cwd: "/work", excludedLogin: "personal" };
 const viewer = {
   viewer: { login: "work-user" },
-  organization: { viewerIsAMember: true },
+  org0: { viewerIsAMember: true },
   rateLimit: { cost: 1, remaining: 4900 },
 };
 const response = (data) => ({ code: 0, stdout: JSON.stringify({ data }) });
@@ -98,6 +98,33 @@ test("reject personal token before discovering any work data", async () => {
     /Unexpected GitHub work identity/,
   );
   assert.equal(calls, 1);
+});
+
+test("searches every listed organization, or all of GitHub without one", async () => {
+  const searched = async (orgs) => {
+    const queries = [];
+    await discoverGitHub(
+      async (_cmd, args) => {
+        queries.push(query(args));
+        return response({
+          viewer: viewer.viewer,
+          org0: { viewerIsAMember: true },
+          org1: { viewerIsAMember: true },
+          authored: empty,
+          reviewing: empty,
+          requested: empty,
+          merged: empty,
+        });
+      },
+      { ...config, orgs },
+    );
+    return queries[1];
+  };
+  const both = await searched(["work-org", "other-org"]);
+  assert.ok(both.includes("org:work-org org:other-org author:work-user"));
+  assert.ok(both.includes("teams1:organization"));
+  const none = await searched([]);
+  assert.ok(!none.includes("org:") && !none.includes("organization("));
 });
 
 test("search pagination and direct reconciliation", async () => {
@@ -223,7 +250,7 @@ test("activity keeps human and bot discussion, mentions and my latest request", 
       },
     },
     "work-user",
-    "work-org",
+    ["work-org"],
     ["testers"],
   );
   assert.equal(a.requestedAt, "t1");
@@ -271,7 +298,7 @@ test("a review whose threads are outdated or answered by me is handled", () => {
     activity(
       { timelineItems: { nodes: [review] }, reviewThreads: { nodes } },
       "work-user",
-      "work-org",
+      ["work-org"],
       [],
     ).global;
   assert.deepEqual(global(threads), []);

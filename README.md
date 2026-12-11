@@ -28,8 +28,8 @@ a ticket system grouped by workflow status, next to your Herdr workspaces.
 ## Requirements
 
 - Herdr.app.
-- [`gh`](https://cli.github.com), logged in (`gh auth login`) as an account that
-  belongs to the configured organization. The default token scopes are enough;
+- [`gh`](https://cli.github.com), logged in (`gh auth login`). With `github.orgs`
+  set, the account must belong to each of them. The default token scopes are enough;
   `read:org` is needed to see team review requests. `gh` runs in `github.cwd`,
   so a per-directory token (direnv, mise) is picked up there.
 - Optional, for tickets: a supported ticket system's CLI. Today that is Jira
@@ -103,7 +103,7 @@ each with a `role` prop, in a personal layout (`~/.config/herdr-app/layouts/<nam
     "props": {
       "role": "sync",
       "github": {
-        "org": "acme",
+        "orgs": ["acme"],
         "cwd": "/Users/me/src/github.com/acme/",
         "excludedLogin": "my-personal-login",
         "repoAliases": { "acme/very-long-repository-name": "VLRN" }
@@ -131,21 +131,21 @@ instead of calling any CLI, to try the board or take screenshots.
 
 ### Configuration (`sync` props)
 
-| Prop                      | Required    | Meaning                                                                                                                                           |
-| ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github.org`              | yes         | GitHub organization (not a user account) whose PRs the board shows. You must be a member.                                                         |
-| `github.cwd`              | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                  |
-| `github.excludedLogin`    | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                        |
-| `github.login`            | no          | The only login the board may use.                                                                                                                 |
-| `github.repoAliases`      | no          | Short names shown on cards instead of `owner/repo`.                                                                                               |
-| `github.recentDays`       | no          | How many days back review requests and merged PRs count. Default 14.                                                                              |
-| `tickets.provider`        | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                               |
-| `tickets.site`            | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                          |
-| `shell`                   | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly. |
-| `refresh.everyMinutes`    | no          | Minutes between syncs. Default 15.                                                                                                                |
-| `refresh.onLeaveMinutes`  | no          | Minutes since the last sync after which leaving the window syncs. Default 3.                                                                      |
-| `refresh.retryMinutes`    | no          | Minutes to wait after a failed sync. Default 1.                                                                                                   |
-| `workspaces.everyMinutes` | no          | Minutes before asking git again which GitHub repository a workspace folder belongs to. Default 2.                                                 |
+| Prop                      | Required    | Meaning                                                                                                                                                    |
+| ------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github.orgs`             | no          | Organizations to limit the board to, such as `["acme"]`. You must be a member of each. Without it the board shows your PRs and reviews from all of GitHub. |
+| `github.cwd`              | yes         | Directory the GitHub CLI runs in. Useful when a per-directory environment (direnv, mise) selects the work token.                                           |
+| `github.excludedLogin`    | no          | A login the board must never use, such as your personal account. Syncing stops if `gh` is logged in as it.                                                 |
+| `github.login`            | no          | The only login the board may use.                                                                                                                          |
+| `github.repoAliases`      | no          | Short names shown on cards instead of `owner/repo`.                                                                                                        |
+| `github.recentDays`       | no          | How many days back review requests and merged PRs count. Default 14.                                                                                       |
+| `tickets.provider`        | no          | Ticket system: `jira`. Leave `tickets` out for a GitHub-only board.                                                                                        |
+| `tickets.site`            | with `jira` | Jira site, such as `acme.atlassian.net`.                                                                                                                   |
+| `shell`                   | no          | Login shell to run the CLIs through, so they get your `PATH` and environment. `fish` and POSIX shells work. Without it the commands run directly.          |
+| `refresh.everyMinutes`    | no          | Minutes between syncs. Default 15.                                                                                                                         |
+| `refresh.onLeaveMinutes`  | no          | Minutes since the last sync after which leaving the window syncs. Default 3.                                                                               |
+| `refresh.retryMinutes`    | no          | Minutes to wait after a failed sync. Default 1.                                                                                                            |
+| `workspaces.everyMinutes` | no          | Minutes before asking git again which GitHub repository a workspace folder belongs to. Default 2.                                                          |
 
 ### Linking workspaces
 

@@ -63,7 +63,7 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
 - Layout: a stack with id `hubboard` whose children are your workspace
   content and a block with id `hubboard-board`; switching uses
   `layout.select {stack, child}`. The sidebar node must have id `sidebar`.
-- `sync` props: `github.org`, `github.cwd` (required), `github.login`,
+- `sync` props: `github.orgs` (optional list), `github.cwd` (required), `github.login`,
   `github.excludedLogin`, `github.repoAliases`, `github.recentDays`,
   `refresh.everyMinutes`, `refresh.onLeaveMinutes`, `refresh.retryMinutes`, `tickets.provider`
   (`jira`), `tickets.site`, `shell`, `demo`. `board` prop:
@@ -87,7 +87,7 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
 - Never log tokens, queries or payloads; reduce failures to a kind.
 - `gh` and `twg` often need the login shell's `PATH`; set `shell`.
 - Assumes `gh` is installed and logged in (`gh auth login`) as a member of
-  `github.org`, with the default `read:org` scope for team review requests.
+  every organization in `github.orgs`, with the default `read:org` scope for team review requests.
   It runs in `github.cwd`, so a per-directory token (direnv, mise) applies.
   With `github.login` or `github.excludedLogin` set, a wrong login stops
   syncing instead of showing someone else's board.
@@ -103,5 +103,5 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
 mods/hubboard/*.test.mjs` is green.
 - With `"demo": true`, the board fills with made-up PRs and tickets and
   `cmd-shift-b` flips between it and the workspaces.
-- With a real org, the badge on the Board tab counts PRs in _Needs me_, _Ready to merge_, _To review_ and
+- With real data, the badge on the Board tab counts PRs in _Needs me_, _Ready to merge_, _To review_ and
   _To re-review_, and `gs` on a card focuses its workspace.
