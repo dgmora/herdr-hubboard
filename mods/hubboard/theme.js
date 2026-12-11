@@ -76,3 +76,17 @@ const BADGE_TONE = {
   red: "ansi1",
   purple: "#8957e5", // GitHub's merged purple, not a theme key
 };
+
+export {
+  BADGE_TONE,
+  tone,
+  mix,
+  ink,
+  panelBg,
+  line,
+  cardBg,
+  pill,
+  button,
+  text,
+  caption,
+};

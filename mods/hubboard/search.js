@@ -74,3 +74,5 @@ function highlight(text, query, current, t) {
 export const setSearchTone = (tone) => {
   searchTone = tone;
 };
+
+export { highlightWrapped, highlight };

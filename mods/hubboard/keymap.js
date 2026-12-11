@@ -151,3 +151,5 @@ function keyLabel(k) {
     .join("-")
     .replace(/^Shift-(\w)$/, (_m, c) => c.toUpperCase());
 }
+
+export { hintLabels };
