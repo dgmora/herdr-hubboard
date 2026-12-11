@@ -664,6 +664,7 @@ export class WorkBoard {
         this.query = "";
       } else if (this.query) this.cue(cx);
     });
+    this.heights = new Map();
     this.detailScroll = ScrollHandle.new();
     this.mainScroll = ScrollHandle.new();
     // Handles cannot be made during render; columns borrow one each, in drawing order.
@@ -1435,6 +1436,7 @@ export class WorkBoard {
       selected = this.selected === item.id && !this.detail;
     const row = v_flex()
       .id(item.id)
+      .on_size_change((size) => this.heights.set(item.id, size.height))
       .when(dim, (e) => e.opacity(0.4))
       .when(this.flash === item.id, (e) =>
         e.loop("opacity", { from: 1, to: 0.3, period: 400 }),
@@ -2375,6 +2377,24 @@ export class WorkBoard {
     this.reveal(this.selected);
     cx.notify();
   }
+  tops(col) {
+    let y = 0;
+    return col.items.map((i) => {
+      const h = this.heights.get(i.id) ?? 0;
+      const top = y;
+      y += h + 8;
+      return [top, h];
+    });
+  }
+  middle(col, row) {
+    const [top, h] = this.tops(col)[row];
+    return top + h / 2;
+  }
+  rowAt(col, y) {
+    const tops = this.tops(col);
+    const hit = tops.findIndex(([top, h]) => y < top + h + 8);
+    return hit < 0 ? tops.length - 1 : hit;
+  }
   move(key, cx) {
     const cols = this.navColumns();
     if (!cols.length) return;
@@ -2387,7 +2407,8 @@ export class WorkBoard {
           cols.indexOf(cols.find((c) => c.items === col.items)) +
             (key === "l" ? 1 : -1)
         ];
-      if (next?.section === col.section) this.pick(next, row, cx);
+      if (next?.section === col.section)
+        this.pick(next, this.rowAt(next, this.middle(col, row)), cx);
       return;
     }
     const down = key === "j",
