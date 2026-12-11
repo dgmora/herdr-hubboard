@@ -5,7 +5,7 @@ import { WorkSync, boardShown, showBoard } from "./sync.js";
 import { WorkBoard, nav } from "./board.js";
 import { BoardHelp } from "./help.js";
 
-const SLOW_RENDER_MS = 100;
+const SLOW_RENDER_MS = 30;
 
 export default class Work extends View {
   init(_props, cx) {
@@ -24,6 +24,7 @@ export default class Work extends View {
       });
       // A render can enqueue a diagnostic, but must not start a task itself.
       cx.timer.every(3000, async () => {
+        this.reportInterruptedRender();
         await this.log.flush();
       });
     }
@@ -60,6 +61,19 @@ export default class Work extends View {
     this.lastSlowLog = now;
     this.log?.record(this.role + " render slow ms=" + ms);
   }
+  // The host's interrupt skips catch blocks, so a render left unfinished is reported afterwards.
+  reportInterruptedRender() {
+    const trail = this.inner?.trail;
+    if (!trail) return;
+    this.inner.trail = null;
+    this.log?.record(
+      this.role +
+        " render interrupted phase=" +
+        trail.phase +
+        " reached_after_ms=" +
+        (trail.at - trail.started),
+    );
+  }
   render(cx) {
     try {
       if (this.role === "nav" || this.role === "sync") {
@@ -72,8 +86,11 @@ export default class Work extends View {
       }
       let result;
       if (this.role === "board" || this.role === "help") {
+        this.reportInterruptedRender();
         const started = Date.now();
+        this.inner.trail = { started, phase: "start", at: started };
         result = this.inner.render(cx);
+        this.inner.trail = null;
         this.recordSlowRender(Date.now() - started);
       } else if (this.role === "nav") result = nav();
       else result = div();

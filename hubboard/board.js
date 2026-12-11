@@ -218,6 +218,10 @@ const REVIEWERS = [
   "Unknown",
 ];
 const WORK = ["To do", "Reported", ...AUTHORS];
+const MORE_TOGGLES = {
+  "work-done-more": "showAllDone",
+  "work-reported-more": "showReported",
+};
 const ONLY_WHEN_USED = ["Reported", "Blocked / unknown", "Unknown", "Ignored"];
 const STATUS_TONE = {
   "To do": "ansi12",
@@ -808,7 +812,9 @@ export class WorkBoard {
   }
   reveal(id) {
     const groups = this.groups ?? [];
-    const gi = groups.findIndex((g) => g.some((i) => i.id === id));
+    const gi = groups.findIndex(
+      (g, i) => g.some((c) => c.id === id) || this.groupMore?.[i] === id,
+    );
     if (gi < 0) return;
     this.mainScroll.scroll_to_item(
       [...new Set(this.groupSections)].indexOf(this.groupSections[gi]),
@@ -969,11 +975,8 @@ export class WorkBoard {
     const events = this.detail ? (this.detailEvents ?? []) : [];
     const event = events[this.detailEvent];
     if (this.detail && action === "move") {
-      if (["j", "k"].includes(k) && events.length) {
-        const at = (this.detailEvent ?? -1) + (k === "j" ? 1 : -1);
-        this.detailEvent = Math.max(0, Math.min(events.length - 1, at));
-        cx.notify();
-      }
+      if (["j", "k"].includes(k) && events.length)
+        this.stepEvent(k === "j" ? 1 : -1, events.length, cx);
       return;
     }
     if (this.detail && ["line", "edge", "section"].includes(action)) return;
@@ -987,6 +990,8 @@ export class WorkBoard {
       cx.write_to_clipboard(url);
       return this.blink("event-" + this.detailEvent, cx);
     }
+    if (MORE_TOGGLES[this.selected] && ["open", "enter"].includes(action))
+      return this.toggleMore(this.selected, cx);
     switch (action) {
       case "move":
         this.move(k, cx);
@@ -1572,7 +1577,19 @@ export class WorkBoard {
       );
     const tray = (col) => col === "Ignored" && !this.showIgnored;
     this.groups.push(...groups.map((g) => (tray(g.col) ? [] : g.items)));
+    this.groupMore.push(
+      ...groups.map((g) =>
+        g.col === "Reported"
+          ? "work-reported-more"
+          : g.col === "Done" && this.doneTotal > 5
+            ? "work-done-more"
+            : null,
+      ),
+    );
     this.groupSections.push(...groups.map(() => title));
+    this.groupStacked.push(
+      ...groups.map((g, i) => STACKED_UNDER[g.col] === groups[i - 1]?.col),
+    );
 
     const heading = h_flex()
       .items_center()
@@ -1663,6 +1680,7 @@ export class WorkBoard {
     );
   }
   column(section, col, items, t, demands, allPRs, cx) {
+    this.mark("column:" + col);
     const color = tone(t, col);
     const header = h_flex()
       .gap(7)
@@ -1711,18 +1729,19 @@ export class WorkBoard {
             .child("Nothing here"),
         ),
       );
-    const flip = (key) => (_e, cx) => {
-      this[key] = !this[key];
-      cx.notify();
-    };
-    const moreLink = (id, label, toggle) =>
-      this.hintable(
+    const moreLink = (id, label) => {
+      const toggle = (_e, cx) => this.toggleMore(id, cx);
+      return this.hintable(
         div()
           .id(id)
           .py(4)
           .text_center()
           .text_size(11)
-          .text_color(t.dim)
+          .rounded(6)
+          .text_color(this.selected === id ? t.foreground : t.dim)
+          .when(this.selected === id, (e) =>
+            e.bg(mix(panelBg(t), t.accent, 0.15)),
+          )
           .cursor_pointer()
           .hover((s) => s.text_color(t.foreground))
           .on_click(toggle)
@@ -1730,6 +1749,7 @@ export class WorkBoard {
         toggle,
         t,
       );
+    };
     const more =
       col === "Done" && this.doneTotal > 5
         ? moreLink(
@@ -1737,7 +1757,6 @@ export class WorkBoard {
             this.showAllDone
               ? "Show fewer"
               : "Show " + (this.doneTotal - 5) + " more from the last 2 weeks",
-            flip("showAllDone"),
           )
         : col === "Reported"
           ? moreLink(
@@ -1745,7 +1764,6 @@ export class WorkBoard {
               this.showReported
                 ? "Hide reported"
                 : "Show " + this.reportedTotal + " reported, not started",
-              flip("showReported"),
             )
           : null;
     return v_flex()
@@ -1945,6 +1963,7 @@ export class WorkBoard {
               .text_size(11)
               .font_semibold()
               .text_color(t.dim)
+              .on_size_change((size) => this.measureEventsTop(size))
               .child("Waiting for you"),
           )
           .when(!pr.activity, (e) =>
@@ -1967,6 +1986,7 @@ export class WorkBoard {
               this.hintable(
                 v_flex()
                   .id("event-" + i)
+                  .on_size_change((size) => this.measureEvent(i, size))
                   .gap(4)
                   .px(11)
                   .py(9)
@@ -2124,36 +2144,44 @@ export class WorkBoard {
               .top(this.detailAnchor ?? 0)
               .h(this.detailScroll.viewport_size().height),
           )
-          .child(label("Description"))
-          .child(this.markdown("detail-description-" + p.key, p.description, t))
-          .when(Boolean(p.parent), (e) =>
-            e.child(caption("Parent: " + (p.parent.key ?? ""), t)),
+          .child(
+            v_flex()
+              .gap(8)
+              .on_size_change((size) => this.measureEventsTop(size))
+              .child(label("Description"))
+              .child(
+                this.markdown("detail-description-" + p.key, p.description, t),
+              )
+              .when(Boolean(p.parent), (e) =>
+                e.child(caption("Parent: " + (p.parent.key ?? ""), t)),
+              )
+              .when(Boolean(p.subtasks?.length), (e) =>
+                e.child(
+                  caption(
+                    "Subtasks: " + p.subtasks.map((x) => x.key).join(", "),
+                    t,
+                  ),
+                ),
+              )
+              .when(Boolean(p.issuelinks?.length), (e) =>
+                e.child(
+                  caption(
+                    "Linked tickets: " +
+                      p.issuelinks
+                        .map((x) => x.key)
+                        .filter(Boolean)
+                        .join(", "),
+                    t,
+                  ),
+                ),
+              )
+              .child(label("Comments")),
           )
-          .when(Boolean(p.subtasks?.length), (e) =>
-            e.child(
-              caption(
-                "Subtasks: " + p.subtasks.map((x) => x.key).join(", "),
-                t,
-              ),
-            ),
-          )
-          .when(Boolean(p.issuelinks?.length), (e) =>
-            e.child(
-              caption(
-                "Linked tickets: " +
-                  p.issuelinks
-                    .map((x) => x.key)
-                    .filter(Boolean)
-                    .join(", "),
-                t,
-              ),
-            ),
-          )
-          .child(label("Comments"))
           .when(!thread.length, (e) => e.child(caption("No comments", t)))
           .children(
             thread.map((c, i) =>
               v_flex()
+                .on_size_change((size) => this.measureEvent(i, size))
                 .gap(5)
                 .px(11)
                 .py(9)
@@ -2348,12 +2376,18 @@ export class WorkBoard {
           ),
       );
   }
-  // Nonempty columns in drawing order, tagged with their section.
+  // Nonempty columns in drawing order, tagged with their section; a stacked column joins the one above it.
   navColumns() {
     const sections = this.groupSections ?? [];
-    return (this.groups ?? [])
-      .map((items, i) => ({ items, section: sections[i] }))
-      .filter((c) => c.items.length);
+    const cols = [];
+    (this.groups ?? []).forEach((items, i) => {
+      const more = this.groupMore?.[i];
+      const own = more ? [...items, { id: more, kind: "more" }] : items;
+      if (this.groupStacked?.[i] && cols.length)
+        cols.at(-1).items = [...cols.at(-1).items, ...own];
+      else cols.push({ items: own, section: sections[i] });
+    });
+    return cols.filter((c) => c.items.length);
   }
   // The column at the same position in the section above or below, or null at the edge.
   verticalNeighbor(col, delta) {
@@ -2363,9 +2397,25 @@ export class WorkBoard {
     if (!target) return null;
     const at = cols
       .filter((c) => c.section === col.section)
-      .findIndex((c) => c.items === col.items);
+      .findIndex((c) => c.items[0].id === col.items[0].id);
     const theirs = cols.filter((c) => c.section === target);
     return theirs[Math.min(at, theirs.length - 1)];
+  }
+  // Expands or collapses the column under a "Show more" link; expanding focuses the first card it revealed.
+  toggleMore(id, cx) {
+    const key = MORE_TOGGLES[id];
+    this[key] = !this[key];
+    if (this[key])
+      this.revealFrom = { id, row: id === "work-done-more" ? 5 : 0 };
+    cx.notify();
+  }
+  focusRevealed() {
+    if (!this.revealFrom) return;
+    const { id, row } = this.revealFrom;
+    this.revealFrom = null;
+    const card = this.groups[this.groupMore.indexOf(id)]?.[row];
+    if (card) this.selected = card.id;
+    this.reveal(this.selected);
   }
   currentColumn() {
     return this.navColumns().find((c) =>
@@ -2403,7 +2453,7 @@ export class WorkBoard {
     if (key === "h" || key === "l") {
       const next =
         cols[
-          cols.indexOf(cols.find((c) => c.items === col.items)) +
+          cols.indexOf(cols.find((c) => c.items[0].id === col.items[0].id)) +
             (key === "l" ? 1 : -1)
         ];
       if (next?.section === col.section)
@@ -2432,16 +2482,57 @@ export class WorkBoard {
     this.pick(col, delta < 0 ? 0 : col.items.length - 1, cx);
   }
   // ScrollHandle has no setter: park an invisible viewport-tall anchor at the target and reveal it.
-  pageDetail(direction, cx) {
-    const s = this.detailScroll,
-      view = s.viewport_size().height;
-    const max = Math.max(0, s.content_size().height - view);
-    this.detailAnchor = Math.max(
-      0,
-      Math.min(max, s.offset().y + (direction * view) / 2),
-    );
+  scrollDetail(y, cx) {
+    const s = this.detailScroll;
+    const max = Math.max(0, s.content_size().height - s.viewport_size().height);
+    this.detailAnchor = Math.max(0, Math.min(max, y));
     s.scroll_to_item(0);
     cx.notify();
+  }
+  pageDetail(direction, cx) {
+    const s = this.detailScroll;
+    this.scrollDetail(
+      s.offset().y + (direction * s.viewport_size().height) / 2,
+      cx,
+    );
+  }
+  measureEventsTop(size) {
+    this.eventsTop = size.height / (settings().zoom ?? 1) + 8;
+  }
+  measureEvent(i, size) {
+    (this.eventHeights ??= [])[i] = size.height / (settings().zoom ?? 1);
+  }
+  eventSpan(i) {
+    const h = this.eventHeights ?? [];
+    let top = this.eventsTop ?? 0;
+    for (let j = 0; j < i; j++) top += (h[j] ?? 0) + 8;
+    return [top, top + (h[i] ?? 0)];
+  }
+  // A comment taller than the panel is scrolled through before j / k leave it.
+  stepEvent(delta, count, cx) {
+    const s = this.detailScroll,
+      view = s.viewport_size().height,
+      off = s.offset().y;
+    const at = this.detailEvent;
+    if (at != null) {
+      const [top, bottom] = this.eventSpan(at);
+      if (delta > 0 && bottom > off + view + 1)
+        return this.scrollDetail(Math.min(off + view / 2, bottom - view), cx);
+      if (delta < 0 && top < off - 1)
+        return this.scrollDetail(Math.max(off - view / 2, top), cx);
+    }
+    const next = Math.max(0, Math.min(count - 1, (at ?? -1) + delta));
+    this.detailEvent = next;
+    const [top, bottom] = this.eventSpan(next);
+    if (top < off || bottom > off + view)
+      this.scrollDetail(
+        delta > 0 || bottom - top <= view ? top : bottom - view,
+        cx,
+      );
+    cx.notify();
+  }
+  mark(phase) {
+    if (this.trail) Object.assign(this.trail, { phase, at: Date.now() });
   }
   render(cx) {
     const t = theme(),
@@ -2456,10 +2547,13 @@ export class WorkBoard {
     }
     this.lastScope = snapshot?.scope;
     const demands = shared(DEMANDS) ?? [];
+    this.mark("cards");
     const cards = boardCards(snapshot);
     const allPRs = [...cards.mine, ...cards.reviews];
     this.groups = [];
     this.groupSections = [];
+    this.groupMore = [];
+    this.groupStacked = [];
     this.labels = hintLabels(this.targetCount ?? 0);
     this.targets = [];
     const work = workCards(cards.mine, cards.tickets)
@@ -2478,6 +2572,7 @@ export class WorkBoard {
           (!this.actionOnly || ATTENTION.reviews.includes(i.data.column)) &&
           (this.showReviewed || i.data.column !== "Reviewed"),
       );
+    this.mark("groups");
     const columns = div().flex_1().h_full().min_w(0).min_h(0);
     const main = v_flex()
       .id("work-board-main-scroll")
@@ -2525,9 +2620,12 @@ export class WorkBoard {
           cx,
         ),
       );
+    this.focusRevealed();
+    this.mark("detail");
     const detail = this.tickets
       ? this.detailsPanel(t, snapshot, demands, allPRs, cx)
       : null;
+    this.mark("view");
     const view = v_flex()
       .id("work-board-root")
       .key_context("WorkBoard")
