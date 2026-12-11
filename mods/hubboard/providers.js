@@ -637,20 +637,21 @@ export async function lookupWorktrees(
   return found;
 }
 
-// Rate limits are not retried: hammering them only extends the lockout.
-export function withRetries(exec, retries = 3) {
+const transient = (error) =>
+  ["timeout", "network"].includes(failureKind(error));
+
+// Only timeouts and network errors are retried: other failures, and answers such as
+// "no pull requests found", would just fail again.
+export function withRetries(exec, retries = 3, pause = 1000) {
   return async (...args) => {
     for (let attempt = 0; ; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, pause));
       try {
         const r = await exec(...args);
-        if (
-          r.code === 0 ||
-          attempt >= retries ||
-          /rate limit|HTTP 429/i.test(r.stderr ?? "")
-        )
+        if (r.code === 0 || attempt >= retries || !transient(r.stderr))
           return r;
       } catch (error) {
-        if (attempt >= retries) throw error;
+        if (attempt >= retries || !transient(error)) throw error;
       }
     }
   };

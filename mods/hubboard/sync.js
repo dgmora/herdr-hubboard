@@ -320,15 +320,18 @@ export class WorkSync {
         workspaceTickets: { ...current.workspaceTickets },
         metrics: { githubCalls: 0, ticketCalls: 0, checked: now },
       };
-      const retryingExec = withRetries(exec);
-      const githubExec = this.log.instrument((...args) => {
-        snapshot.metrics.githubCalls++;
-        return retryingExec(...viaShell(this.config.shell, ...args));
-      });
-      const ticketsExec = this.log.instrument((...args) => {
-        snapshot.metrics.ticketCalls++;
-        return retryingExec(...viaShell(this.config.shell, ...args));
-      });
+      const githubExec = withRetries(
+        this.log.instrument((...args) => {
+          snapshot.metrics.githubCalls++;
+          return exec(...viaShell(this.config.shell, ...args));
+        }),
+      );
+      const ticketsExec = withRetries(
+        this.log.instrument((...args) => {
+          snapshot.metrics.ticketCalls++;
+          return exec(...viaShell(this.config.shell, ...args));
+        }),
+      );
       // Writes are not retried: a timed-out move may have landed, and the next sync retries it anyway.
       const ticketsWriteExec = this.log.instrument((...args) => {
         snapshot.metrics.ticketCalls++;

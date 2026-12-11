@@ -421,28 +421,35 @@ test("viaShell wraps local commands in a login shell", async () => {
   ]);
 });
 
-test("withRetries retries failed requests up to three times", async () => {
+test("withRetries retries timeouts and network errors up to three times", async () => {
   const { withRetries } = await import("./providers.js");
   const run = (results) => {
     let calls = 0;
-    const exec = withRetries(async () => {
-      const r = results[calls++];
-      if (r instanceof Error) throw r;
-      return r;
-    });
+    const exec = withRetries(
+      async () => {
+        const r = results[calls++];
+        if (r instanceof Error) throw r;
+        return r;
+      },
+      3,
+      0,
+    );
     return exec().then(
       (r) => [r.code, calls],
       (e) => [e.message, calls],
     );
   };
-  assert.deepEqual(await run([{ code: 1 }, Error("x"), { code: 0 }]), [0, 3]);
+  const timeout = { code: 1, stderr: "request timed out" };
   assert.deepEqual(
-    await run([{ code: 1 }, { code: 1 }, { code: 1 }, { code: 2 }]),
-    [2, 4],
+    await run([timeout, Error("connection reset"), { code: 0 }]),
+    [0, 3],
   );
+  assert.deepEqual(await run([timeout, timeout, timeout, timeout]), [1, 4]);
   assert.deepEqual(
-    await run([Error("a"), Error("b"), Error("c"), Error("d")]),
-    ["d", 4],
+    await run([{ code: 1, stderr: "no pull requests found" }]),
+    [1, 1],
   );
+  assert.deepEqual(await run([{ code: 3, stderr: "partial" }]), [3, 1]);
   assert.deepEqual(await run([{ code: 1, stderr: "HTTP 429" }]), [1, 1]);
+  assert.deepEqual(await run([Error("boom")]), ["boom", 1]);
 });
