@@ -75,7 +75,8 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
   other mods; also `work.lease.v1`, `work.seen.v1`, `work.ignored.v1`,
   `work.seenEvents.v1`, `work.paused.v1`, `work.refresh.v1`,
   `work.demands.v1`.
-- Programs: `gh api graphql`, `twg`, `/usr/bin/open`. Art: `herdr.svg`.
+- Programs: `gh api graphql`, `twg jira workitem query`, and `open`,
+  `xdg-open` or `explorer.exe` by platform. Art: `herdr.svg`.
 
 ## Watch out
 
@@ -85,6 +86,16 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
   and Jira at 100 issues per page.
 - Never log tokens, queries or payloads; reduce failures to a kind.
 - `gh` and `twg` often need the login shell's `PATH`; set `shell`.
+- Assumes `gh` is installed and logged in (`gh auth login`) as a member of
+  `github.org`, with the default `read:org` scope for team review requests.
+  It runs in `github.cwd`, so a per-directory token (direnv, mise) applies.
+  With `github.login` or `github.excludedLogin` set, a wrong login stops
+  syncing instead of showing someone else's board.
+- Tickets assume the `twg` CLI, logged in to `tickets.site`. Leave
+  `tickets` out and the board is GitHub only.
+- Assumes the layout has the `hubboard` stack and a `sidebar` node, and the
+  person binds `hubboard.toggle-board` (the bundled `keys.json` uses
+  `cmd-shift-b`).
 
 ## Done when
 

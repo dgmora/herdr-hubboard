@@ -19,10 +19,12 @@ a ticket system grouped by workflow status, next to your Herdr workspaces.
 ## Requirements
 
 - Herdr.app.
-- [`gh`](https://cli.github.com), logged in as an account that belongs to the
-  configured organization.
+- [`gh`](https://cli.github.com), logged in (`gh auth login`) as an account that
+  belongs to the configured organization. The default token scopes are enough;
+  `read:org` is needed to see team review requests. `gh` runs in `github.cwd`,
+  so a per-directory token (direnv, mise) is picked up there.
 - Optional, for tickets: a supported ticket system's CLI. Today that is Jira
-  through the `twg` CLI.
+  through the `twg` CLI, logged in to the Jira site set in `tickets.site`.
 
 ## Install
 
@@ -32,6 +34,9 @@ then check it:
 ```sh
 herdr-app check ~/.config/herdr-app/mods/hubboard
 ```
+
+Merge `keys.json` from this repo into `~/.config/herdr-app/keys.json` to bind
+the board to `cmd-shift-b` (see [Keys](#keys)).
 
 ## Add it to a layout
 
