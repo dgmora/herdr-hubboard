@@ -73,7 +73,7 @@ the system opener for links (`open`, `xdg-open` or `explorer.exe`) and, when the
   `nextCommand`, `keys` (the tooltip shows the toggle key), `window` (platform), `theme`, `props`, `checking`, `appHome`.
 - Shared state keys `work.snapshot.v1` and `work.config.v1` are read by
   other mods; also `work.lease.v1`, `work.seen.v1`, `work.ignored.v1`,
-  `work.seenEvents.v1`, `work.ticketSync.v1`, `work.paused.v1`, `work.refresh.v1`,
+  `work.seenEvents.v1`, `work.paused.v1`, `work.refresh.v1`,
   `work.demands.v1`.
 - Programs: `gh api graphql`, `twg jira workitem query` (and `transition` with `tickets.sync`), and `open`,
   `xdg-open` or `explorer.exe` by platform. Art: `herdr.svg`.

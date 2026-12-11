@@ -631,13 +631,6 @@ export function ticketTargets(prs, login) {
   );
 }
 
-// Only a change in a ticket's target moves it, so a manual move sticks until its PRs change.
-export function ticketMoves(targets, previous, assigned) {
-  return Object.entries(targets)
-    .filter(([key, t]) => assigned.includes(key) && previous[key] !== t)
-    .map(([key, target]) => ({ key, target }));
-}
-
 export function syncPatterns(sync, key) {
   const base = typeof sync === "object" ? sync : {};
   const own = base.projects?.[key.split("-")[0]] ?? {};
@@ -688,47 +681,25 @@ function movedTo(tickets, key, to) {
   };
 }
 
-// Moves my tickets toward their PRs' targets and returns the tickets as they now stand.
-// A first run, or one after the scope (config) changed, only records each target.
-// A target is recorded once its ticket moved, needs no move or needs fields only a person
-// can fill, so other failures retry next sync. Targets of PRs that left the search window
-// are kept while the ticket is assigned, and tickets someone else holds are recorded as
-// they are, so neither looks new when it comes back to me.
+// Moves each ticket assigned to me to where its PRs stand, and returns the tickets as they now stand.
 export async function syncTickets({
   prs,
   login,
   tickets,
-  stored,
-  scope,
   sync,
   system,
   exec,
   holdsLease,
-  save,
   record,
 }) {
   const targets = ticketTargets(prs, login);
-  if (stored?.scope !== scope) {
-    save({ scope, targets });
-    return tickets;
-  }
-  const previous = stored.targets;
-  const mine = tickets.assigned.filter((k) => tickets.issues[k]?.assignedToMe);
-  const next = Object.fromEntries(
-    Object.entries(previous).filter(([k]) => k in targets || mine.includes(k)),
-  );
-  for (const [key, target] of Object.entries(targets))
-    if (!mine.includes(key)) next[key] = target;
-  for (const { key, target } of ticketMoves(targets, previous, mine)) {
-    if (!holdsLease()) break;
+  for (const key of tickets.assigned) {
+    const target = targets[key];
+    const issue = tickets.issues[key];
+    if (!target || !issue?.assignedToMe) continue;
     const patterns = syncPatterns(sync, key)[target];
-    if (
-      !patterns.length ||
-      inStatus(tickets.issues[key].status?.name, patterns)
-    ) {
-      next[key] = target;
-      continue;
-    }
+    if (!patterns.length || inStatus(issue.status?.name, patterns)) continue;
+    if (!holdsLease()) break;
     try {
       const to = pickTransition(
         await system.transitions(exec.read, key),
@@ -739,15 +710,11 @@ export async function syncTickets({
         continue;
       }
       await system.transition(exec.write, key, to.id);
-      next[key] = target;
-      save({ scope, targets: next });
       tickets = movedTo(tickets, key, to);
       record("tickets.move ok target=" + target);
     } catch (e) {
-      if (e.kind === "needs-fields") next[key] = target;
       record("tickets.move error", e);
     }
   }
-  save({ scope, targets: next });
   return tickets;
 }

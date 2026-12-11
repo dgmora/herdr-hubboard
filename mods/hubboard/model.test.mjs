@@ -19,7 +19,6 @@ import {
   workCards,
   ticketOnlyColumn,
   ticketTargets,
-  ticketMoves,
   syncPatterns,
   pickTransition,
   inStatus,
@@ -638,25 +637,6 @@ test("ticketTargets combines every PR of mine that names a ticket", () => {
   );
 });
 
-test("ticketMoves moves assigned tickets whose target changed", () => {
-  assert.deepEqual(
-    ticketMoves(
-      {
-        "SHOP-1": "ready",
-        "SHOP-2": "draft",
-        "SHOP-3": "draft",
-        "OPS-1": "ready",
-      },
-      { "SHOP-1": "draft", "SHOP-2": "draft" },
-      ["SHOP-1", "SHOP-2", "SHOP-3"],
-    ),
-    [
-      { key: "SHOP-1", target: "ready" },
-      { key: "SHOP-3", target: "draft" },
-    ],
-  );
-});
-
 test("syncPatterns layers project and global config over the defaults", () => {
   assert.deepEqual(syncPatterns(true, "SHOP-1"), {
     draft: ["progress"],
@@ -714,9 +694,9 @@ const mineIssue = (key, status) => ({
   status: { name: status },
 });
 
-// ENG-1's PR was a draft and is now ready for review.
+// ENG-1's PR is ready for review.
 async function runSync(system, overrides = {}) {
-  const saved = [];
+  const lines = [];
   const tickets = await syncTickets({
     prs: [authored("ENG-1", "OPEN")],
     login: "me",
@@ -724,39 +704,39 @@ async function runSync(system, overrides = {}) {
       assigned: ["ENG-1"],
       issues: { "ENG-1": mineIssue("ENG-1", "In Progress") },
     },
-    stored: { scope: "s", targets: { "ENG-1": "draft" } },
-    scope: "s",
     sync: true,
     system,
     exec: { read: "read", write: "write" },
     holdsLease: () => true,
-    save: (r) => saved.push(r),
-    record: () => {},
+    record: (line) => lines.push(line),
     ...overrides,
   });
-  return { tickets, saved, next: saved.at(-1)?.targets };
+  return { tickets, lines };
 }
-
-test("syncTickets only records targets on a first run or a new scope", async () => {
-  const jira = fakeJira([{ id: "31", name: "In Review" }]);
-  const { next, saved } = await runSync(jira, { stored: { scope: "old" } });
-  assert.deepEqual(jira.calls, []);
-  assert.deepEqual(saved, [{ scope: "s", targets: { "ENG-1": "ready" } }]);
-  assert.deepEqual(next, { "ENG-1": "ready" });
-});
 
 test("syncTickets lists moves with the read exec, moves with the write exec and updates the ticket", async () => {
   const jira = fakeJira([
     { id: "31", name: "In Review", category: "indeterminate" },
   ]);
-  const { tickets, next } = await runSync(jira);
+  const { tickets } = await runSync(jira);
   assert.deepEqual(jira.calls, [
     ["read", "list", "ENG-1"],
     ["write", "move", "ENG-1", "31"],
   ]);
-  assert.deepEqual(next, { "ENG-1": "ready" });
   assert.equal(tickets.issues["ENG-1"].status.name, "In Review");
   assert.deepEqual(tickets.assigned, ["ENG-1"]);
+});
+
+test("syncTickets moves a ticket back when its PR returns to draft", async () => {
+  const jira = fakeJira([{ id: "21", name: "In Progress" }]);
+  const { tickets } = await runSync(jira, {
+    prs: [authored("ENG-1", "OPEN", true)],
+    tickets: {
+      assigned: ["ENG-1"],
+      issues: { "ENG-1": mineIssue("ENG-1", "In Review") },
+    },
+  });
+  assert.equal(tickets.issues["ENG-1"].status.name, "In Progress");
 });
 
 test("syncTickets drops a ticket moved to a done status from the assigned ones", async () => {
@@ -767,64 +747,38 @@ test("syncTickets drops a ticket moved to a done status from the assigned ones",
   assert.deepEqual(tickets.assigned, []);
 });
 
-test("syncTickets keeps the old target when a move fails or has no match, so it retries", async () => {
+test("syncTickets logs a move that fails or has no match and keeps the ticket as it was", async () => {
   const failing = await runSync(
     fakeJira([{ id: "31", name: "In Review" }], Error("boom")),
   );
-  assert.deepEqual(failing.next, { "ENG-1": "draft" });
+  assert.equal(failing.tickets.issues["ENG-1"].status.name, "In Progress");
+  assert.deepEqual(failing.lines, ["tickets.move error"]);
   const unmatched = await runSync(fakeJira([{ id: "41", name: "Done" }]));
-  assert.deepEqual(unmatched.next, { "ENG-1": "draft" });
+  assert.deepEqual(unmatched.lines, [
+    "tickets.move skipped=no-match target=ready",
+  ]);
 });
 
-test("syncTickets stops retrying a move that needs fields until the target changes", async () => {
-  const error = Object.assign(Error("Jira transition failed"), {
-    kind: "needs-fields",
-  });
-  const { next } = await runSync(
-    fakeJira([{ id: "31", name: "In Review" }], error),
-  );
-  assert.deepEqual(next, { "ENG-1": "ready" });
-});
-
-test("syncTickets records a ticket already in place without calling Jira", async () => {
-  const jira = fakeJira([]);
-  const { next } = await runSync(jira, {
-    tickets: {
-      assigned: ["ENG-1"],
-      issues: { "ENG-1": mineIssue("ENG-1", "Code Review") },
-    },
-  });
-  assert.deepEqual(jira.calls, []);
-  assert.deepEqual(next, { "ENG-1": "ready" });
-});
-
-test("syncTickets keeps assigned tickets whose PRs left the window and drops the rest", async () => {
-  const { next } = await runSync(fakeJira([]), {
-    prs: [],
-    stored: { scope: "s", targets: { "ENG-1": "merged", "ENG-2": "merged" } },
-  });
-  assert.deepEqual(next, { "ENG-1": "merged" });
-});
-
-test("syncTickets records tickets others hold without moving them", async () => {
+test("syncTickets leaves alone tickets already in place, held by others or without a PR", async () => {
   const jira = fakeJira([{ id: "41", name: "Done" }]);
-  const { next } = await runSync(jira, {
-    prs: [authored("ENG-9", "MERGED"), authored("ENG-8", "OPEN", true)],
+  await runSync(jira, {
+    prs: [authored("ENG-1", "OPEN"), authored("ENG-8", "OPEN", true)],
     tickets: {
-      assigned: ["ENG-8"],
-      issues: { "ENG-8": { key: "ENG-8", status: { name: "To Do" } } },
+      assigned: ["ENG-1", "ENG-8", "ENG-9"],
+      issues: {
+        "ENG-1": mineIssue("ENG-1", "Code Review"),
+        "ENG-8": { key: "ENG-8", status: { name: "To Do" } },
+        "ENG-9": mineIssue("ENG-9", "To Do"),
+      },
     },
-    stored: { scope: "s", targets: {} },
   });
   assert.deepEqual(jira.calls, []);
-  assert.deepEqual(next, { "ENG-9": "merged", "ENG-8": "draft" });
 });
 
 test("syncTickets stops when another window takes the lease", async () => {
   const jira = fakeJira([{ id: "31", name: "In Review" }]);
-  const { next } = await runSync(jira, { holdsLease: () => false });
+  await runSync(jira, { holdsLease: () => false });
   assert.deepEqual(jira.calls, []);
-  assert.deepEqual(next, { "ENG-1": "draft" });
 });
 
 test("pickTransition falls through to the next pattern when one is ambiguous", () => {

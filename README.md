@@ -245,10 +245,9 @@ branch or title):
 PRs closed without merging don't count. A PR that names two tickets counts for
 both.
 
-A ticket moves only when its target changes, so moving it by hand sticks until
-its PRs change again. Turning sync on moves nothing: the first sync only
-records where things stand, and so does the first sync after the GitHub or
-ticket or sync config changes, or after sync was off. Only tickets assigned to
+On every sync each ticket is moved to match its PRs, backwards too: a PR turned
+back into a draft moves its ticket back to _In progress_. A ticket moved by hand
+to a status that disagrees with its PRs is moved back. Only tickets assigned to
 you that aren't done move; unassigned tickets you reported and your epics'
 children assigned to others don't.
 
@@ -263,11 +262,10 @@ current status. It ignores case and matches part of the name. By default:
 
 The patterns are tried in order, and the first that matches exactly one move
 wins. A ticket already in a matching status, or with no single matching move,
-stays put. A move that fails or finds no match is tried again on the next sync;
-a failed move is not repeated within the same sync, since it may have gone
-through. A move whose Jira screen needs fields, such as a resolution, logs
-`needs-fields` and isn't tried again until the ticket's target changes. Skips
-and failures go to the log. With sync on, every GitHub refresh also fetches
+stays put. A move that fails or finds no match is tried again on the next sync. A move
+whose Jira screen needs fields, such as a resolution, logs `needs-fields` and
+fails on every sync until you move the ticket by hand or turn that move off.
+Skips and failures go to the log. With sync on, every GitHub refresh also fetches
 tickets, so moves are decided on fresh ticket status.
 
 Pass an object instead of `true` to change the patterns, globally or per
@@ -293,9 +291,8 @@ Limits:
 - If a ticket's only PR merges before you open its next one, the ticket goes to
   done.
 - Any key in a PR title counts, so "Revert SHOP-9" moves SHOP-9 too.
-- Moves need the board to be running. If Herdr forgets its shared state on
-  restart, the next sync starts from a fresh record and changes made while it
-  was closed don't move anything.
+- Moves need the board to be running. Turning sync on moves every assigned
+  ticket that disagrees with its PRs right away.
 
 ## Keys
 

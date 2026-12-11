@@ -55,7 +55,6 @@ export const CONFIG = "work.config.v1";
 export const SEEN = "work.seen.v1";
 export const IGNORED = "work.ignored.v1";
 export const SEEN_EVENTS = "work.seenEvents.v1";
-export const TICKET_SYNC = "work.ticketSync.v1";
 const MINUTE = 60000;
 let failedAt = 0;
 // Renewed every tick while a run is alive, so a run killed by a reload frees it quickly.
@@ -400,8 +399,6 @@ export class WorkSync {
           }
         };
         await Promise.all([ghTask(), ticketsTask()]);
-        if (tickets && !syncing && shared(TICKET_SYNC))
-          setShared(TICKET_SYNC, null);
         if (
           syncing &&
           ticketsDue &&
@@ -415,13 +412,10 @@ export class WorkSync {
             prs: snapshot.github.prs,
             login: snapshot.github.login,
             tickets: snapshot.tickets,
-            stored: shared(TICKET_SYNC),
-            scope: JSON.stringify([this.scope, this.config.tickets.sync]),
             sync: this.config.tickets.sync,
             system: tickets,
             exec: { read: ticketsExec, write: ticketsWriteExec },
             holdsLease,
-            save: (record) => holdsLease() && setShared(TICKET_SYNC, record),
             record: (line, e) =>
               this.log.record(
                 e ? line + "=" + (e.kind ?? failureKind(e)) : line,
