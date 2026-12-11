@@ -135,6 +135,11 @@ const KEYS = [
     action: "attention",
     help: "Toggle the Needs attention filter",
   },
+  {
+    keys: ["m"],
+    action: "layout",
+    help: "Switch between the sectioned and merged layout",
+  },
   { keys: ["/"], action: "search", help: "Search" },
   { keys: ["n", "shift-n"], action: "match", help: "Next / previous match" },
   { keys: [":"], action: "cmdline", help: "Command line" },
@@ -212,7 +217,11 @@ const AUTHORS = [
   "Blocked / unknown",
 ];
 const CARD_GAP = 8;
-const STACKED_UNDER = { Done: "Ready to merge", Reported: "To do" };
+const STACKED_UNDER = {
+  Done: "Ready to merge",
+  Reported: "To do",
+  Ignored: "Waiting",
+};
 const REVIEWERS = [
   "To review",
   "To re-review",
@@ -222,6 +231,8 @@ const REVIEWERS = [
   "Unknown",
 ];
 const WORK = ["To do", "Reported", ...AUTHORS];
+const MERGED = WORK.flatMap((c) => (c === "Waiting" ? [c, "Ignored"] : [c]));
+const MERGED_COLUMN = { "To review": "Needs me", "To re-review": "Needs me" };
 const MORE_TOGGLES = {
   "work-done-more": "showAllDone",
   "work-reported-more": "showReported",
@@ -672,6 +683,7 @@ export class WorkBoard {
     this.doneCount = config?.doneCount ?? 5;
     this.section = "All";
     this.actionOnly = false;
+    this.merged = config?.layout === "merged";
     this.showReviewed = false;
     this.query = "";
     this.focus = cx.focus_handle();
@@ -1102,7 +1114,7 @@ export class WorkBoard {
         if (this.detail) this.pageDetail(k === "ctrl-d" ? 1 : -1, cx);
         break;
       case "section":
-        this.jumpSection(k === "]" ? 1 : -1, cx);
+        if (!this.merged) this.jumpSection(k === "]" ? 1 : -1, cx);
         break;
       case "open":
         if (item) this.select(item, cx);
@@ -1181,6 +1193,10 @@ export class WorkBoard {
         break;
       case "attention":
         this.actionOnly = !this.actionOnly;
+        this.refresh(cx);
+        break;
+      case "layout":
+        this.merged = !this.merged;
         this.refresh(cx);
         break;
       case "help":
@@ -1720,7 +1736,10 @@ export class WorkBoard {
   }
   group(title, columns, items, t, demands, allPRs, cx) {
     const columnOf = (item) =>
-      item.kind === "ticket" ? ticketOnlyColumn(item.data) : item.data.column;
+      item.kind === "ticket"
+        ? ticketOnlyColumn(item.data)
+        : ((this.merged && MERGED_COLUMN[item.data.column]) ??
+          item.data.column);
     const groups = columns
       .map((col) => {
         const inCol = items.filter((item) => columnOf(item) === col);
@@ -2826,7 +2845,25 @@ export class WorkBoard {
           .text_color(t.dim)
           .child("Nothing needs you right now"),
       );
-    if (["All", "My work"].includes(this.section))
+    if (this.merged)
+      main.child(
+        this.group(
+          "My work",
+          MERGED.filter((c) => !this.actionOnly || ATTENTION.mine.includes(c)),
+          [
+            ...work,
+            ...reviews.filter(
+              (i) =>
+                MERGED_COLUMN[i.data.column] || i.data.column === "Ignored",
+            ),
+          ],
+          t,
+          demands,
+          allPRs,
+          cx,
+        ),
+      );
+    else if (["All", "My work"].includes(this.section))
       main.child(
         this.group(
           "My work",
@@ -2838,7 +2875,7 @@ export class WorkBoard {
           cx,
         ),
       );
-    if (["All", "Reviews"].includes(this.section))
+    if (!this.merged && ["All", "Reviews"].includes(this.section))
       main.child(
         this.group(
           "PRs I'm reviewing",
@@ -2914,12 +2951,25 @@ export class WorkBoard {
             h_flex()
               .gap(6)
               .items_center()
+              .child(
+                this.btn(
+                  "work-layout",
+                  "Merged",
+                  (_e, cx) => this.act("layout", null, cx),
+                  t,
+                  this.merged,
+                ),
+              )
               .children(
-                Object.entries({
-                  All: work.length + reviews.length,
-                  "My work": work.length,
-                  Reviews: reviews.length,
-                }).map(([name, count]) =>
+                Object.entries(
+                  this.merged
+                    ? {}
+                    : {
+                        All: work.length + reviews.length,
+                        "My work": work.length,
+                        Reviews: reviews.length,
+                      },
+                ).map(([name, count]) =>
                   this.btn(
                     "filter-" + name,
                     h_flex()

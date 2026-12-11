@@ -129,6 +129,8 @@ instead of calling any CLI, to try the board or take screenshots.
 
 `doneCount` sets how many merged PRs _Done_ shows before _Show more_. It defaults to 5.
 
+`layout` on the `board` block picks the starting layout. `"sections"` (the default) shows _My work_ and _PRs I'm reviewing_ separately. `"merged"` shows one board: PRs to review or re-review join _Needs me_, ignored ones sit under _Waiting_, and the rest of the review columns are hidden. The _Merged_ button or `m` switches layouts on the board.
+
 ### Configuration (`sync` props)
 
 | Prop                      | Required    | Meaning                                                                                                                                                    |
@@ -207,6 +209,7 @@ On the board, press `?` for the full list:
 | `y`, `Y`          | Copy the card's URL, the ticket's URL                               |
 | `f`               | Label everything clickable, as in Vimium; type a label to click it  |
 | `a`               | Toggle the _Needs attention_ filter                                 |
+| `m`               | Switch between the sectioned and merged layout                      |
 | `/`, `n`, `N`     | Search, next / previous match                                       |
 | `r`               | Sync now                                                            |
 | `:`               | Command line: `q`, `noh`, `sync`, `syncPause`, `syncResume`, `help` |
