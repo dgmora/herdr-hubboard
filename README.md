@@ -23,6 +23,7 @@ a ticket system grouped by workflow status, next to your Herdr workspaces.
 - Styled mostly for Solarized Dark; untested with other themes.
 - Tested with both GitHub and Jira; untested with GitHub alone.
 - Tested on a 24-inch monitor; it may not look good on smaller screens.
+- Tested only in a single machine.
 
 ## Requirements
 
