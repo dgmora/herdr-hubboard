@@ -148,6 +148,10 @@ instead of calling any CLI, to try the board or take screenshots.
 
 `doneCount` sets how many merged PRs _Done_ shows before _Show more_. It defaults to 5.
 
+`newSpaceMod` names a dialog mod that `gs` opens, with props `{ clone: "owner/repo", branch }`, when no
+space is open for the PR's repository. Without it, `gs` shows an error instead. Right-click an error, or
+press `y`, to copy it.
+
 `layout` on the `board` block picks the starting layout. `"sections"` (the default) shows _My work_ and _PRs I'm reviewing_ separately. `"merged"` shows one board: PRs to review or re-review join _Needs me_, ignored ones sit under _Waiting_, and the rest of the review columns are hidden. The _Merged_ button or `m` switches layouts on the board.
 
 ### Configuration (`sync` props)

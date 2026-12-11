@@ -631,6 +631,11 @@ export class WorkBoard {
     this.refresh(cx);
   }
   key(k, ch, cx) {
+    if (this.message && (k === "y" || k === "shift-y")) {
+      cx.write_to_clipboard(this.message);
+      this.message = null;
+      return this.refresh(cx);
+    }
     if (this.message) {
       this.message = null;
       this.refresh(cx);
@@ -932,7 +937,17 @@ export class WorkBoard {
       .border_color(t.border)
       .text_size(13)
       .when(Boolean(this.message) && !typing, (e) =>
-        e.child(div().text_color(t.blocked).child(this.message)),
+        e.child(
+          div()
+            .id("status-message")
+            .text_color(t.blocked)
+            .on_mouse_down("right", (_, cx) => {
+              cx.write_to_clipboard(this.message);
+              this.message = null;
+              this.refresh(cx);
+            })
+            .child(this.message),
+        ),
       )
       .when(typing, (e) =>
         e
@@ -1108,6 +1123,13 @@ export class WorkBoard {
           space: focused()?.space,
           cwd: panes().find((p) => p.focused)?.cwd,
         };
+    if (!home && this.config?.newSpaceMod) {
+      showBoard(false);
+      return openOverlay({
+        mod: this.config.newSpaceMod,
+        props: { clone: repo, branch: pr?.headRefName },
+      });
+    }
     if (!home) {
       this.message = "No space open for " + repo;
       return this.refresh(cx);
