@@ -4,6 +4,7 @@ export function classifyAuthor(p) {
   if (p.state !== "OPEN") return result("Completed", p.state);
   const conflicted =
     p.mergeable === "CONFLICTING" || p.mergeStateStatus === "DIRTY";
+  if (p.mergeQueueEntry) return result("Ready to merge", "Merging");
   if (p.isDraft)
     return conflicted
       ? result("Needs me", "Merge conflicts")
@@ -89,8 +90,6 @@ export function classifyAuthor(p) {
       "Change request could not be attributed",
       ...warnings,
     );
-  if (p.mergeQueueEntry)
-    return result("Waiting", "Merging", ...waiting, ...warnings);
   if (p.autoMergeRequest)
     return result("Waiting", "Auto-merge enabled", ...waiting, ...warnings);
   if (waiting.length) return result("Waiting", ...waiting, ...warnings);

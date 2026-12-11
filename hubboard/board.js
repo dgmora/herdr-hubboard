@@ -1648,9 +1648,7 @@ export class WorkBoard {
         small(
           tone(
             t,
-            reason === "Auto-merge enabled" || reason === "Merging"
-              ? "Ready to merge"
-              : p.column,
+            reason === "Auto-merge enabled" ? "Ready to merge" : p.column,
           ),
           reason,
         ),

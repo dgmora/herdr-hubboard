@@ -544,3 +544,15 @@ test("merge conflicts badge red, even on a draft", () => {
     status: "Merge conflicts",
   });
 });
+
+test("a pull request in the merge queue is merging even with reviews still requested", () => {
+  const p = {
+    state: "OPEN",
+    mergeQueueEntry: { id: "q" },
+    reviewRequests: { nodes: [{ requestedReviewer: { login: "someone" } }] },
+  };
+  assert.deepEqual(classifyAuthor(p), {
+    column: "Ready to merge",
+    reasons: ["Merging"],
+  });
+});
