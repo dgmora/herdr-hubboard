@@ -385,3 +385,29 @@ test("viaShell wraps local commands in a login shell", async () => {
     "a b",
   ]);
 });
+
+test("withRetries retries failed requests up to three times", async () => {
+  const { withRetries } = await import("./providers.js");
+  const run = (results) => {
+    let calls = 0;
+    const exec = withRetries(async () => {
+      const r = results[calls++];
+      if (r instanceof Error) throw r;
+      return r;
+    });
+    return exec().then(
+      (r) => [r.code, calls],
+      (e) => [e.message, calls],
+    );
+  };
+  assert.deepEqual(await run([{ code: 1 }, Error("x"), { code: 0 }]), [0, 3]);
+  assert.deepEqual(
+    await run([{ code: 1 }, { code: 1 }, { code: 1 }, { code: 2 }]),
+    [2, 4],
+  );
+  assert.deepEqual(
+    await run([Error("a"), Error("b"), Error("c"), Error("d")]),
+    ["d", 4],
+  );
+  assert.deepEqual(await run([{ code: 1, stderr: "HTTP 429" }]), [1, 1]);
+});

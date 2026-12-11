@@ -28,6 +28,7 @@ import {
 import {
   discoverGitHub,
   viaShell,
+  withRetries,
   lookupWorktrees,
   legacyWorktreePR,
 } from "./providers.js";
@@ -310,13 +311,14 @@ export class WorkSync {
         workspaceTickets: { ...current.workspaceTickets },
         metrics: { githubCalls: 0, ticketCalls: 0, checked: now },
       };
+      const retryingExec = withRetries(exec);
       const githubExec = this.log.instrument((...args) => {
         snapshot.metrics.githubCalls++;
-        return exec(...viaShell(this.config.shell, ...args));
+        return retryingExec(...viaShell(this.config.shell, ...args));
       });
       const ticketsExec = this.log.instrument((...args) => {
         snapshot.metrics.ticketCalls++;
-        return exec(...viaShell(this.config.shell, ...args));
+        return retryingExec(...viaShell(this.config.shell, ...args));
       });
       try {
         // Start both providers together; publish only a completed source snapshot.

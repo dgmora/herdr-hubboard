@@ -577,6 +577,25 @@ export async function lookupWorktrees(
   return found;
 }
 
+// Rate limits are not retried: hammering them only extends the lockout.
+export function withRetries(exec, retries = 3) {
+  return async (...args) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await exec(...args);
+        if (
+          r.code === 0 ||
+          attempt >= retries ||
+          /rate limit|HTTP 429/i.test(r.stderr ?? "")
+        )
+          return r;
+      } catch (error) {
+        if (attempt >= retries) throw error;
+      }
+    }
+  };
+}
+
 // A login shell gives the CLIs the user's PATH and per-directory environment.
 export function viaShell(shell, command, args, options) {
   if (!shell || options?.on) return [command, args, options];
