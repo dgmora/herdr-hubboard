@@ -287,10 +287,8 @@ export class WorkSync {
     const ghDue = refreshDue(current.github, now, wait, manual);
     const tickets = ticketSystem(this.config);
     const syncing = !!tickets && !!this.config.tickets.sync;
-    // Ticket moves are decided right after a ticket fetch, so with sync on GitHub brings one along.
     const ticketsDue =
-      !!tickets &&
-      (refreshDue(current.tickets, now, wait, manual) || (syncing && ghDue));
+      !!tickets && refreshDue(current.tickets, now, wait, manual);
     const linksDue = workspaceRefreshDue(current, demands, now, this.every);
     const lease = shared(LEASE);
     if (activeRun === this.owner && lease?.owner === this.owner) {
@@ -401,8 +399,9 @@ export class WorkSync {
         await Promise.all([ghTask(), ticketsTask()]);
         if (
           syncing &&
-          ticketsDue &&
+          (ghDue || ticketsDue) &&
           snapshot.github.lastSuccess &&
+          snapshot.tickets.lastSuccess &&
           snapshot.github.login &&
           !snapshot.github.error &&
           !snapshot.tickets.error
