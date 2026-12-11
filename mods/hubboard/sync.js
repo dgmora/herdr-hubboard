@@ -235,13 +235,16 @@ export class WorkSync {
     const holdsLease = () => shared(LEASE)?.owner === owner;
     const targets = ticketTargets(snapshot.github.prs, snapshot.github.login);
     const stored = shared(TICKET_SYNC);
+    const scope = JSON.stringify([this.scope, this.config.tickets.sync]);
     const save = (t) =>
-      holdsLease() && setShared(TICKET_SYNC, { scope: this.scope, targets: t });
-    if (stored?.scope !== this.scope) return save(targets);
+      holdsLease() && setShared(TICKET_SYNC, { scope, targets: t });
+    if (stored?.scope !== scope) return save(targets);
     const { next, moved } = await syncTicketMoves({
       targets,
       previous: stored.targets,
-      assigned: snapshot.tickets.assigned,
+      assigned: snapshot.tickets.assigned.filter(
+        (k) => snapshot.tickets.issues[k]?.assignedToMe,
+      ),
       issues: snapshot.tickets.issues,
       sync: this.config.tickets.sync,
       system: tickets,
@@ -436,11 +439,14 @@ export class WorkSync {
           }
         };
         await Promise.all([ghTask(), ticketsTask()]);
+        if (tickets && !this.config.tickets.sync && shared(TICKET_SYNC))
+          setShared(TICKET_SYNC, null);
         if (
           tickets &&
           this.config.tickets.sync &&
-          ghDue &&
-          ticketsDue &&
+          (ghDue || ticketsDue) &&
+          snapshot.github.lastSuccess &&
+          snapshot.tickets.lastSuccess &&
           snapshot.github.login &&
           !snapshot.github.error &&
           !snapshot.tickets.error

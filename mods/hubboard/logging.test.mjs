@@ -97,3 +97,16 @@ test("render steps add up per step, folding columns together", () => {
     "start:2 cards:8 groups:1 columns:39 detail:5",
   );
 });
+
+test("operationFor tells listing ticket moves from making one", () => {
+  const args = ["jira", "workitem", "transition", "--id", "ENG-1"];
+  assert.equal(operationFor("twg", args), "jira.transitions");
+  assert.equal(
+    operationFor("twg", [...args, "--transition-id", "31"]),
+    "jira.move",
+  );
+  assert.equal(
+    failureKind(Error("Jira transition needs fields")),
+    "needs-fields",
+  );
+});

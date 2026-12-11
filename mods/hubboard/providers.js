@@ -6,6 +6,7 @@ import {
   orgsOf,
   inOrgs,
 } from "./model.js";
+import { failureKind } from "./logging.js";
 
 const SUMMARY = `
 fragment Summary on PullRequest {
@@ -420,6 +421,7 @@ export async function jiraQuery(exec, site) {
     site,
     '(assignee = currentUser() AND statusCategory != Done) OR (reporter = currentUser() AND assignee IS EMPTY AND statusCategory = "To Do") ORDER BY priority DESC, updated DESC',
   );
+  for (const i of mine) if (i.assignee) i.assignedToMe = true;
   const epics = mine.filter(
     (i) =>
       i.issuetype?.name === "Epic" &&
@@ -558,7 +560,12 @@ export async function jiraTransition(exec, site, key, id) {
     ]),
     { timeout: 15000 },
   );
-  if (r.code !== 0) throw Error("Jira transition failed");
+  if (r.code !== 0)
+    throw Error(
+      /required|resolution|screen|field/i.test(r.stderr ?? "")
+        ? "Jira transition needs fields"
+        : "Jira transition failed: " + failureKind(r.stderr),
+    );
 }
 
 export async function lookupWorktrees(

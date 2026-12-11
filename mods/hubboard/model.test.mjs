@@ -762,6 +762,16 @@ test("syncTicketMoves keeps assigned tickets whose PRs left the window and drops
   assert.deepEqual(next, { "ENG-1": "merged" });
 });
 
+test("syncTicketMoves records tickets held by others without moving them", async () => {
+  const jira = fakeJira([{ id: "41", name: "Done" }]);
+  const { next } = await moveTickets(jira, {
+    targets: { "ENG-9": "merged" },
+    previous: {},
+  });
+  assert.deepEqual(jira.calls, []);
+  assert.deepEqual(next, { "ENG-9": "merged" });
+});
+
 test("syncTicketMoves stops when another window takes the lease", async () => {
   const jira = fakeJira([{ id: "31", name: "In Review" }]);
   const { next } = await moveTickets(jira, { holdsLease: () => false });

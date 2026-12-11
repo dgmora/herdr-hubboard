@@ -667,7 +667,8 @@ export function pickTransition(transitions, patterns) {
 
 // A ticket's target is recorded only once it moved or needs no move, so a failed or
 // unmatched move is tried again next sync. Targets of PRs that left the search window are
-// kept while the ticket is still assigned, so they can't come back looking new.
+// kept while the ticket is still assigned, and tickets someone else holds are recorded as
+// they are, so neither looks new when it comes back to me.
 export async function syncTicketMoves({
   targets,
   previous,
@@ -684,6 +685,8 @@ export async function syncTicketMoves({
       ([k]) => k in targets || assigned.includes(k),
     ),
   );
+  for (const [key, target] of Object.entries(targets))
+    if (!assigned.includes(key)) next[key] = target;
   const moved = [];
   for (const { key, target } of ticketMoves(targets, previous, assigned)) {
     if (!holdsLease()) break;
